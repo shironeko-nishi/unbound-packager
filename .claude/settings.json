@@ -1,0 +1,17 @@
+{
+  "attribution": {
+    "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "deny": [
+      "Bash(gh workflow run *)",
+      "Bash(gh release *)",
+      "Bash(gh secret *)",
+      "Bash(gh api * -X DELETE *)",
+      "Bash(git push * main*)",
+      "Bash(git push --force*)"
+    ]
+  }
+}
