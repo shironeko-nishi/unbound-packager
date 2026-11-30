@@ -83,6 +83,34 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 
 副作用: 管理者自身も `main` へ直接プッシュできなくなります。戻すには、この規則を無効にします。
 
+### 非公開の脆弱性報告を有効にする
+
+目的: `SECURITY.md` で案内している「Report a vulnerability」から、脆弱性を非公開で報告できるようにする。
+
+1. 「Settings」→「Advanced Security」を開きます。
+2. 「Private vulnerability reporting」の右の「Enable」を押します。
+
+報告の通知を受けるには、リポジトリの「Watch」で「All Activity」を選ぶか、「Custom」で「Security alerts」を選びます。戻すには、同じ場所で「Disable」を押します（報告を受け付けなくなります）。
+
+### Dependabot alerts を有効にする
+
+目的: 依存しているものに脆弱性が見つかったときに、通知を受ける。
+
+1. 「Settings」→「Advanced Security」を開きます。
+2. 「Dependabot alerts」の右の「Enable」を押します。
+
+GitHub Actions のアラートはバージョン番号で指定したアクションにだけ出ます。このリポジトリのアクションはコミットの SHA で固定しているため、今はアラートの対象がありません。依存するものが増えたときのために有効にしておきます。アラートを有効にしても、プルリクエストは作られません。戻すには、同じ場所で「Disable」を押します。
+
+### Code scanning を有効にする
+
+目的: Python のコードとワークフローにある、よくある脆弱性や誤りを、CodeQL で見つける。
+
+1. 「Settings」→「Advanced Security」を開きます。
+2. 「CodeQL analysis」の右の「Set up」を押し、「Default」を選びます。
+3. 言語に Python と GitHub Actions が入っていることを確かめ、「Enable CodeQL」を押します。
+
+ワークフローのファイルは増えません。解析は、有効にしたとき、`main` へのプッシュ、`main` 向けのプルリクエスト（フォークからのものを除く）、毎週の定期実行で動きます。プルリクエストには `ci` とは別に CodeQL のチェックが付きます。戻すには、「CodeQL analysis」の右のメニュー（「…」）で「Disable CodeQL」を選びます。
+
 ### リリースの署名鍵を登録する
 
 目的: 公開する `SHA256SUMS` に署名し、DNS サーバーの `unbound-update` がリリースの差し替えを検出できるようにする。
