@@ -12,7 +12,7 @@
 | 署名とライセンス | テスト用の鍵での上流の署名の検証、鍵の指紋の照合、同梱した G2 の鍵をネットワークなしで使うこと、リリースへの署名と検証（鍵の不一致と署名のない公開の拒否）、公開鍵が各所で同じであること、パッケージングのライセンスの検査 |
 | `unbound-update` | 取得、署名の確認（署名のない、改ざんされた、別の鍵で署名されたリリースの拒否）、照合、依存関係の事前確認、入れ替え、名前解決の確認と確認し直し、切り戻し、移行、除外と解除、二重実行の防止（手元の HTTP サーバーと、模擬の dnf、apt、systemctl を使う） |
 | 公開と通知 | リリースの組み立て、署名、公開の呼び出し、失敗の記録、通知の文面と秘密の伏せ字（トークンを含む。模擬の GitHub API を使う） |
-| リポジトリ | ワークフローの外部のアクションが、SHA で固定した公式の成果物のアクションだけであること、ジョブごとの権限、シークレットの渡し先、定期実行がないこと、コードにコメントがないこと |
+| リポジトリ | ワークフローの外部のアクションが、SHA で固定した公式の成果物のアクションだけであること、ジョブごとの権限、シークレットの渡し先、`release` の起動が手動と毎日 1 回の定期実行だけであること（cron が `docs/maintenance.md` と同じこと）、コードにコメントがないこと |
 
 ### `ci` ワークフロー（プルリクエストごと）
 
@@ -45,6 +45,8 @@
 | 公開リポジトリで、60 日間動きがないと定期実行が無効になること | 「ワークフローの無効化と有効化」 | https://docs.github.com/en/enterprise-server@3.16/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows | 一次情報 |
 | 外部の貢献者のワークフローに承認が要ること | 「公開フォークからのワークフロー実行の承認」 | https://docs.github.com/en/enterprise-server@3.12/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/approving-workflow-runs-from-public-forks | 一次情報 |
 | リポジトリの「Actions permissions」の選択肢の名前、許可するアクションの書き方（`OWNER/REPOSITORY@TAG-OR-SHA`、`,` 区切り）、自分のアカウントのアクションだけを許可すると GitHub が作ったアクションも使えなくなること、`*` でバージョンを問わず許可できること | 「リポジトリの GitHub Actions の設定の管理」の原稿と、そこから読み込まれる共通の文面（`allow-specific-actions-intro`、`actions-use-policy-settings`、`policy-label-for-select-actions-workflows`）（GitHub の文書の公開リポジトリにある原稿） | https://github.com/github/docs/blob/main/content/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository.md 、https://github.com/github/docs/blob/main/data/reusables/actions/allow-specific-actions-intro.md | 一次情報（2026年11月19日取得） |
+| 定期実行の cron が既定で UTC であること、毎時 0 分ちょうどなどの混雑時に遅れたり取りやめられたりすること | 「Events that trigger workflows」の「schedule」と、そこから読み込まれる共通の文面（`schedule-delay`、`actions-scheduled-workflow-example`） | https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md 、https://raw.githubusercontent.com/github/docs/main/data/reusables/actions/schedule-delay.md 、https://raw.githubusercontent.com/github/docs/main/data/reusables/repositories/actions-scheduled-workflow-example.md | 一次情報（2026年12月1日取得） |
+| ワークフローを止める「Disable workflow」と、戻す「Enable workflow」 | 「Disabling and enabling a workflow」の「Disabling a workflow」と「Enabling a workflow」 | https://raw.githubusercontent.com/github/docs/main/content/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows.md | 一次情報（2026年12月1日取得） |
 | ジョブの `env` で `runner` コンテキストを使えないこと | 「Contexts reference」の「Context availability」の表 | https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/contexts.md | 一次情報 |
 | ランナーの既定の環境変数 `RUNNER_TEMP` | 「Variables reference」の既定の環境変数の表 | https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/variables.md | 一次情報 |
 | `ssh-keygen -Y sign` と `-Y verify`、`allowed_signers` の書式（`namespaces=`） | ssh-keygen(1) の `-Y sign`、`-Y verify`、「ALLOWED SIGNERS」 | https://man.openbsd.org/ssh-keygen.1 | 一次情報 |
