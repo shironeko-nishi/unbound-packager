@@ -55,11 +55,17 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn("paths-ignore", self.text("ci.yml"))
         self.assertNotIn("paths:", self.text("ci.yml"))
 
-    def test_release_runs_only_when_started_by_hand(self):
+    def test_release_runs_by_hand_or_on_the_documented_schedule(self):
         text = self.text("release.yml")
         head = text.split("permissions:")[0]
         self.assertIn("workflow_dispatch:", head)
-        self.assertNotIn("schedule:", text)
+        self.assertIn("\n  schedule:\n", head)
+        self.assertEqual(text.count("schedule:"), 1)
+        crons = re.findall(r'(?m)^    - cron: "([^"]+)"$', head)
+        self.assertEqual(len(crons), 1)
+        self.assertEqual(text.count("cron:"), 1)
+        maintenance = (helpers.ROOT / "docs" / "maintenance.md").read_text(encoding="utf-8")
+        self.assertIn(f'    - cron: "{crons[0]}"\n', maintenance)
         self.assertNotIn("pull_request", text)
         self.assertNotIn("push:", text)
         self.assertNotIn("SCHEDULE_ENABLED", text)
