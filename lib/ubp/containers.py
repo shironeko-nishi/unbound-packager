@@ -21,10 +21,10 @@ def fix_owner(path):
 
 def build_image(code, kind):
     tag = f"localhost/ubp-{kind}:latest"
-    log(f"コンテナイメージ {tag} を用意します。")
+    log(f"コンテナイメージ {tag} を準備します。")
     rc = run_stream(engine() + ["build", "--pull=newer", "-t", tag, os.path.join(str(code), "containers", kind)])
     if rc != 0:
-        raise UbpError(f"コンテナイメージを作れませんでした: {kind}")
+        raise UbpError(f"コンテナイメージをビルドできませんでした: {kind}")
     return tag
 
 
@@ -54,7 +54,7 @@ def build_packages(code, work, os_name, version, revision, source, jobs=0):
     image = build_image(code, f"build-{os_name}")
     name = f"ubp-build-{os_name}"
     remove(name)
-    log(f"{os_name} 向けのビルドを始めます（バージョン {version}、リビジョン {revision}）。")
+    log(f"{os_name} 向けのビルドを開始します（バージョン {version}、ビルド番号 {revision}）。")
     rc = run_stream(engine() + [
         "run", "--rm", "--name", name, "-v", f"{job}:/work:Z", image,
         "python3", "-I", f"/work/src/packaging/{SCRIPTS[os_name]}",
@@ -79,8 +79,11 @@ def build_packages(code, work, os_name, version, revision, source, jobs=0):
     shutil.copytree(os.path.join(job, "out"), target)
     shutil.rmtree(job, ignore_errors=True)
     log(f"{os_name}: ビルドに成功しました（{manifest['pkg_version']}、パッケージ {len(manifest['files'])} 個）。")
+    log("パッチ判定の要約:")
     for patch in manifest["patches"]:
         log("  " + describe(patch["name"], patch["action"], patch["reason"]))
+    if not manifest["patches"]:
+        log("  OS のパッケージにパッチはありません。")
     return manifest
 
 
@@ -114,7 +117,7 @@ def test_packages(code, work, os_name, checks):
     prepare_source(code, src)
     name = f"ubp-test-{os_name}"
     start_systemd(code, f"test-{os_name}", name, [(artifact, "/pkgs", "ro,Z"), (src, "/ubp", "ro,Z")])
-    log(f"{os_name}: パッケージのテストを始めます。")
+    log(f"{os_name}: パッケージのテストを開始します。")
     try:
         rc = run_stream(engine() + [
             "exec", name, "python3", "-I", "/ubp/packaging/intest.py",
@@ -126,7 +129,7 @@ def test_packages(code, work, os_name, checks):
     try:
         report = json.loads(out)
     except ValueError:
-        report = {"ok": False, "results": [{"name": "テストの実行", "ok": False, "detail": "結果を読めませんでした。"}]}
+        report = {"ok": False, "results": [{"name": "テストの実行", "ok": False, "detail": "テスト結果を読み込めませんでした。"}]}
     with open(os.path.join(artifact, "test-report.json"), "w", encoding="utf-8") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=1)
     failed = [r for r in report["results"] if not r["ok"]]

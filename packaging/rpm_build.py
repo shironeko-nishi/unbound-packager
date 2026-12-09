@@ -52,7 +52,7 @@ def main():
     except Exception as exc:
         c.fail(str(exc))
     cands = [p for p in glob.glob(os.path.join(sources, f"unbound-{old_version}.tar.*")) if not p.endswith((".asc", ".sig"))]
-    old_tar = cands[0] if len(cands) == 1 else c.fail("旧バージョンのソースが 1 つに決まりません。")
+    old_tar = cands[0] if len(cands) == 1 else c.fail("旧バージョンのソースを 1 つに特定できません。")
     new_tar = os.path.join(c.IN, f"unbound-{args.version}.tar.gz")
     c.extract_stripped(old_tar, "/work/tree/old")
     c.extract_stripped(new_tar, "/work/tree/new")
@@ -144,7 +144,7 @@ def main():
     pkg_version = c.out(["rpm", "-qp", "--qf", "%{VERSION}-%{RELEASE}", built["unbound"]]).strip()
     sources_out = glob.glob(os.path.join(TOP, "SRPMS", "*.src.rpm"))
     if len(sources_out) != 1:
-        c.fail("SRPM が 1 つに決まりません。")
+        c.fail("SRPM を 1 つに特定できません。")
     c.write_manifest("rocky10", args.version, pkg_version, list(built.items()), expected, decisions, unpackaged,
                      {"distro_source": f"{old_version}-{old_release}", "licenses": [spec_license]}, sources=sources_out)
 

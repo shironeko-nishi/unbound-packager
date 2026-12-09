@@ -58,31 +58,31 @@ SCHEMA = {
     "migrate": {"old_config_dir": ("path", "")},
 }
 
-CONFIG_TEMPLATE = """# unbound-update の設定です。値を変えたら、unbound-update verify で確かめてください。
+CONFIG_TEMPLATE = """# unbound-update の設定ファイルです。値を変更したら、unbound-update verify で確認してください。
 
 [source]
 repository = @REPOSITORY@
 
 [packages]
-# 導入するパッケージ名を空白で区切って書きます。空なら、実行に必要なものを選びます。
+# インストールするパッケージ名を空白で区切って書きます。空の場合は、実行に必要なものを選びます。
 install =
 
 [checks]
-# 更新直後に名前解決を確かめる名前（空白区切り）
+# 更新直後に名前解決を確認するドメイン名（空白区切り）
 resolve = example.com
-# DNSSEC の検証済み（AD）になるはずの名前。空なら確認しません。
+# DNSSEC の検証済み（AD）になるはずのドメイン名。空の場合は確認しません。
 dnssec_valid = nlnetlabs.nl
-# 署名が壊れていて SERVFAIL になるはずの名前。空なら確認しません。
+# 署名が壊れていて SERVFAIL になるはずのドメイン名。空の場合は確認しません。
 dnssec_bogus =
-# 確認に加えるローカルの名前（空白区切り）
+# 確認に加えるローカルのホスト名（空白区切り）
 local =
 # このサーバーの LAN 側の IP アドレス。書くと、127.0.0.1 に加えてここにも問い合わせます。
 lan_address =
-# 起動後に動き続けているかを確かめる秒数
+# 起動後に動き続けているかを確認する秒数
 stable_seconds = 15
 
 [migrate]
-# 旧サーバーの設定ディレクトリ。空なら自動で判定します。
+# 旧サーバーの設定ディレクトリ。空の場合は自動で判定します。
 old_config_dir =
 """
 
@@ -115,7 +115,7 @@ def run(cmd, env=None, timeout=1800, data=None):
     except FileNotFoundError:
         return 127, "", f"コマンドがありません: {cmd[0]}"
     except subprocess.TimeoutExpired:
-        return 124, "", f"時間切れ: {cmd[0]}"
+        return 124, "", f"タイムアウトしました: {cmd[0]}"
     return proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
 
 
@@ -135,7 +135,7 @@ def parse_config(text):
             continue
         if line.startswith("["):
             if not line.endswith("]") or line[1:-1].strip() not in SCHEMA:
-                errors.append((number, f"知らないセクションです: {line}（使えるもの: {'、'.join(SCHEMA)}）"))
+                errors.append((number, f"不明なセクションです: {line}（使えるもの: {'、'.join(SCHEMA)}）"))
                 section = None
             else:
                 section = line[1:-1].strip()
@@ -149,7 +149,7 @@ def parse_config(text):
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip()
         if key not in SCHEMA[section]:
-            errors.append((number, f"知らないキーです: {key}（[{section}] で使えるもの: {'、'.join(SCHEMA[section])}）"))
+            errors.append((number, f"不明なキーです: {key}（[{section}] で使えるもの: {'、'.join(SCHEMA[section])}）"))
             continue
         if (section, key) in seen:
             errors.append((number, f"キー {key} が重複しています。"))
@@ -178,16 +178,16 @@ def convert(kind, value):
     if kind == "names":
         items = value.split()
         bad = [item for item in items if not NAME_RE.match(item)]
-        return (items, "") if not bad else (None, f"名前として使えません: {' '.join(bad)}")
+        return (items, "") if not bad else (None, f"ドメイン名として使えません: {' '.join(bad)}")
     if kind == "name":
-        return (value, "") if value == "" or NAME_RE.match(value) else (None, f"名前として使えません: {value}")
+        return (value, "") if value == "" or NAME_RE.match(value) else (None, f"ドメイン名として使えません: {value}")
     if kind == "ip":
         if value == "":
             return "", ""
         try:
             return str(ipaddress.ip_address(value)), ""
         except ValueError:
-            return None, f"IP アドレスとして読めません: {value}"
+            return None, f"IP アドレスとして解釈できません: {value}"
     if kind == "int":
         if re.match(r"^(0|[1-9][0-9]{0,3})$", value) and int(value) <= 600:
             return int(value), ""
@@ -282,7 +282,7 @@ class Lock:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(self.fd)
-            raise Fatal("別の unbound-update が実行中です。終わってから実行し直してください。", 75)
+            raise Fatal("別の unbound-update が実行中です。終了してから再実行してください。", 75)
         return self
 
     def __exit__(self, *exc):
@@ -315,7 +315,7 @@ def http_get(url, limit=MAX_FILE):
         with urllib.request.urlopen(request, timeout=60) as response:
             final = response.geturl()
             if not (final.startswith("https://") or re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?/", final)):
-                raise StepError("download", f"https ではない場所へ転送されました: {url}")
+                raise StepError("download", f"https 以外の URL へリダイレクトされました: {url}")
             data = response.read(limit + 1)
     except urllib.error.HTTPError as exc:
         raise StepError("download", f"取得できませんでした（HTTP {exc.code}）: {url}")
@@ -338,7 +338,7 @@ def parse_sums(data):
 def signing_key():
     key = os.environ.get("UBP_TEST_SIGNING_KEY", "") if ROOT else RELEASE_SIGNING_KEY
     if not re.match(r"^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( [ -~]*)?$", key):
-        raise StepError("verify", "リリースの署名を確かめる公開鍵が設定されていません。")
+        raise StepError("verify", "リリースの署名を検証する公開鍵が設定されていません。")
     return key
 
 
@@ -359,9 +359,9 @@ def verify_sums_signature(data, signature):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if rc == 127:
-        raise StepError("verify", "ssh-keygen がないため、リリースの署名を確かめられません。openssh-clients（Rocky Linux）または openssh-client（Ubuntu）を導入してください。")
+        raise StepError("verify", "ssh-keygen がないため、リリースの署名を検証できません。openssh-clients（Rocky Linux）または openssh-client（Ubuntu）をインストールしてください。")
     if rc != 0:
-        raise StepError("verify", "SHA256SUMS の署名を確かめられませんでした。何も変更していません。\n" + tail(out, err))
+        raise StepError("verify", "SHA256SUMS の署名を検証できませんでした。何も変更していません。\n" + tail(out, err))
 
 
 def fetch_release_at(base):
@@ -382,7 +382,7 @@ def fetch_release_at(base):
         tag = manifest["tag"]
         manifest["os"]
     except (ValueError, KeyError, TypeError):
-        raise StepError("verify", "manifest.json を読めません。")
+        raise StepError("verify", "manifest.json を読み込めません。")
     if not TAG_RE.match(str(tag)):
         raise StepError("verify", "manifest.json のタグの形式が正しくありません。")
     return {"base": base, "sums": sums, "manifest": manifest}
@@ -486,7 +486,7 @@ def precheck(version):
         simulate = ["apt-get", "-s", "-y", "--allow-downgrades", "install", *files]
         rc, out, err = run(simulate, env={"DEBIAN_FRONTEND": "noninteractive"})
         if rc != 0:
-            say("依存関係を解決できませんでした。パッケージの一覧を更新（apt-get update）してから、もう一度確認します。")
+            say("依存関係を解決できませんでした。パッケージの一覧を更新（apt-get update）してから、再確認します。")
             run(["apt-get", "update"], env={"DEBIAN_FRONTEND": "noninteractive"})
             rc, out, err = run(simulate, env={"DEBIAN_FRONTEND": "noninteractive"})
     if rc != 0:
@@ -510,10 +510,10 @@ def pkg_install(version):
             env={"DEBIAN_FRONTEND": "noninteractive"},
         )
     if rc != 0:
-        raise StepError("install", "パッケージを導入できませんでした。\n" + tail(out, err))
+        raise StepError("install", "パッケージをインストールできませんでした。\n" + tail(out, err))
     now = installed_version()
     if now != manifest["pkg_version"]:
-        raise StepError("install", f"導入後のバージョンが一致しません（期待 {manifest['pkg_version']}、実際 {now or 'なし'}）。")
+        raise StepError("install", f"インストール後のバージョンが一致しません（期待 {manifest['pkg_version']}、実際 {now or 'なし'}）。")
 
 
 def checkconf():
@@ -536,13 +536,13 @@ def start_and_watch(stable):
         raise StepError("start", "unbound を起動できませんでした。\n" + tail(out, err) + service_log())
     base = service_show()
     if base.get("ActiveState") != "active":
-        raise StepError("start", f"unbound が起動直後に止まりました（{base.get('ActiveState')}/{base.get('SubState')}）。" + service_log())
+        raise StepError("start", f"unbound が起動直後に停止しました（{base.get('ActiveState')}/{base.get('SubState')}）。" + service_log())
     deadline = time.monotonic() + stable
     while time.monotonic() < deadline:
         time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
         now = service_show()
         if now.get("ActiveState") != "active":
-            raise StepError("start", f"unbound が起動後に止まりました（{now.get('ActiveState')}/{now.get('SubState')}）。" + service_log())
+            raise StepError("start", f"unbound が起動後に停止しました（{now.get('ActiveState')}/{now.get('SubState')}）。" + service_log())
         if now.get("NRestarts") != base.get("NRestarts") or now.get("MainPID") != base.get("MainPID"):
             raise StepError("start", "unbound が自動再起動を繰り返しています。" + service_log())
 
@@ -627,13 +627,13 @@ def local_check(checks, attempts=4, recovery_rounds=5, recovery_wait=10):
             time.sleep(recovery_wait)
         failures = check_round(checks, 1)
         if not failures:
-            how = "検証に失敗した応答のキャッシュを消して" if flushed else "時間をおいて"
-            say(f"名前解決の確認に一度失敗したため、{how}確認し直したところ、成功しました（確認し直した回数: {retried}）。")
+            how = "検証に失敗した応答のキャッシュを削除して" if flushed else "時間をおいて"
+            say(f"名前解決の確認に一度失敗したため、{how}再試行したところ、成功しました（再試行の回数: {retried}）。")
     if failures:
         message = "名前解決の確認に失敗しました。"
         if retried:
-            how = "検証に失敗した応答のキャッシュを消して" if flushed else "unbound-control でキャッシュを消せなかったため、時間をおいて"
-            message += f"{how} {retried} 回確認し直しましたが、成功しませんでした。"
+            how = "検証に失敗した応答のキャッシュを削除して" if flushed else "unbound-control でキャッシュを削除できなかったため、時間をおいて"
+            message += f"{how} {retried} 回再試行しましたが、成功しませんでした。"
         raise StepError("check", message + "\n" + "\n".join(failures))
 
 
@@ -647,7 +647,7 @@ def safe_members(tar):
             continue
         parts = name.split("/")
         if name.startswith("/") or ".." in parts or "\\" in name or "\0" in name:
-            raise StepError("config", f"tar に危険な名前があります: {member.name}")
+            raise StepError("config", f"tar に危険なパスがあります: {member.name}")
         if member.isdir() or member.isreg():
             out.append((name, member))
         else:
@@ -799,7 +799,7 @@ def firewall_open():
     if family() == "rpm":
         _, out, _ = run(["systemctl", "is-active", "firewalld"])
         if out.strip() != "active":
-            return "firewalld は動いていないため、何もしていません。"
+            return "firewalld が動いていないため、何も変更していません。"
         rc, _, _ = run(["firewall-cmd", "--permanent", "--query-service=dns"])
         if rc == 0:
             return "firewalld はすでに dns を許可しています。"
@@ -811,7 +811,7 @@ def firewall_open():
     else:
         rc, out, _ = run(["ufw", "status"])
         if rc != 0 or not out.startswith("Status: active"):
-            return "ufw は有効でないため、何もしていません。"
+            return "ufw が有効ではないため、何も変更していません。"
         if re.search(r"(?m)^53(/\w+)?\s+ALLOW", out):
             return "ufw はすでに 53 を許可しています。"
         rc, out, err = run(["ufw", "allow", "53"])
@@ -857,12 +857,12 @@ def cmd_update(args):
         state = load_state()
         current = state.get("current")
         if not current:
-            raise Fatal(f"このサーバーには、まだ {TOOL_NAME} で導入したバージョンがありません。最初は次を実行してください: {TOOL_NAME} migrate")
+            raise Fatal(f"このサーバーには、まだ {TOOL_NAME} でインストールしたバージョンがありません。初回は次を実行してください: {TOOL_NAME} migrate")
         release = fetch_release(config, args.version, args.tag)
         entry, _ = select_files(config, release)
         target = entry["pkg_version"]
         now = installed_version()
-        say(f"導入済み: {now or 'なし'} / 対象: {target}（{release['manifest']['tag']}）")
+        say(f"インストール済み: {now or 'なし'} / 対象: {target}（{release['manifest']['tag']}）")
         if now == target and not args.force:
             say("すでに対象のバージョンです。何も変更していません。")
             return 0
@@ -871,19 +871,19 @@ def cmd_update(args):
         precheck(version)
         stable = config["checks"]["stable_seconds"]
         backup = backup_config("pre-" + re.sub(r"[^0-9A-Za-z.]", "_", version))
-        say("設定を退避しました。パッケージを入れ替えます。")
+        say("設定を退避しました。パッケージを更新します。")
         try:
             pkg_install(version)
             checkconf()
             start_and_watch(stable)
             local_check(checks_of(config))
         except StepError as exc:
-            say(f"失敗しました（{exc.stage}）。\n{exc.detail}")
+            say(f"更新に失敗しました（{exc.stage}）。\n{exc.detail}")
             ok, why = rollback_to(current, backup, stable)
             if ok:
                 say(f"元のバージョン {current} へ切り戻しました。")
                 return 1
-            say(f"切り戻しにも失敗しました。至急、状態を確かめてください。\n{why}")
+            say(f"切り戻しにも失敗しました。至急、状態を確認してください。\n{why}")
             return 3
         if current != version:
             state["previous"] = current
@@ -920,7 +920,7 @@ def cmd_save(args):
     logical = find_config_dir(args.config_dir or config["migrate"]["old_config_dir"])
     source = ROOT + logical if logical else ""
     if not source or not os.path.isfile(os.path.join(source, "unbound.conf")):
-        raise Fatal("設定ディレクトリを判定できませんでした。--config-dir で場所を指定してください。")
+        raise Fatal("設定ディレクトリを判定できませんでした。--config-dir でパスを指定してください。")
     meta = json.dumps({"config_dir": logical}).encode("utf-8")
     fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as handle:
@@ -930,7 +930,7 @@ def cmd_save(args):
             info.size = len(meta)
             tar.addfile(info, io.BytesIO(meta))
     say(f"設定を保存しました: {logical} → {args.output}")
-    say("このファイルには設定（unbound-control の鍵を含む場合があります）が入っています。扱いに注意してください。")
+    say("このファイルには設定（unbound-control の鍵を含む場合があります）が含まれています。取り扱いに注意してください。")
     return 0
 
 
@@ -1024,8 +1024,8 @@ def cmd_migrate(args):
             start_and_watch(stable)
             local_check(checks_of(config))
         except StepError as exc:
-            say(f"移行に失敗しました（{exc.stage}）。\n{exc.detail}")
-            say("初回の移行には切り戻し先がありません。原因を直してやり直すか、移行前の環境に戻してください。")
+            say(f"初回インストールに失敗しました（{exc.stage}）。\n{exc.detail}")
+            say("初回インストールには切り戻し先がありません。原因を直して再実行するか、移行前の環境に戻してください。")
             return 1
         state = load_state()
         if state.get("current") and state["current"] != version:
@@ -1033,7 +1033,7 @@ def cmd_migrate(args):
         state["current"] = version
         save_state(state)
         prune()
-        say(f"移行と確認が終わりました: {version}")
+        say(f"初回インストールと確認が終わりました: {version}")
         return 0
 
 
@@ -1062,7 +1062,7 @@ def cmd_verify(args):
     config = load_config(need_repository=False)
     state = load_state()
     info = service_show()
-    say(f"導入済み: {installed_version() or 'なし'}")
+    say(f"インストール済み: {installed_version() or 'なし'}")
     say(f"unbound: {info.get('ActiveState', '不明')}/{info.get('SubState', '')}")
     say(f"切り戻し先: {state.get('previous') or 'なし'}")
     say(f"OS 標準 unbound の除外: {'あり' if state.get('hold') else 'なし'}")
@@ -1083,7 +1083,7 @@ def cmd_check(args):
     release = fetch_release(config)
     entry, _ = select_files(config, release)
     now = installed_version()
-    say(f"導入済み: {now or 'なし'}")
+    say(f"インストール済み: {now or 'なし'}")
     say(f"公開されている最新: {entry['pkg_version']}（{release['manifest']['tag']}）")
     if now == entry["pkg_version"]:
         say("最新です。")
@@ -1115,8 +1115,8 @@ def cmd_uninstall(args):
         unhold()
         closed = firewall_close()
     say("OS 標準の unbound を自動更新の対象に戻しました。" + (f"{TOOL_NAME} が追加した {closed} の許可も取り消しました。" if closed else ""))
-    say("導入済みの unbound のパッケージと設定は、そのまま残しています。")
-    say(f"このコマンドと記録を消すには: rm -rf {ETC_DIR} {STATE_DIR} {os.path.realpath(__file__)}")
+    say("インストール済みの unbound のパッケージと設定は、そのまま残しています。")
+    say(f"このコマンドと、その設定ファイルや記録を削除するには: rm -rf {ETC_DIR} {STATE_DIR} {os.path.realpath(__file__)}")
     return 0
 
 
@@ -1128,26 +1128,26 @@ def cmd_init(args):
     os.makedirs(ETC_DIR, mode=0o755, exist_ok=True)
     with open(CONFIG_PATH, "w", encoding="utf-8") as handle:
         handle.write(CONFIG_TEMPLATE.replace("@REPOSITORY@", args.repository))
-    say(f"設定ファイルを作りました: {CONFIG_PATH}")
+    say(f"設定ファイルを作成しました: {CONFIG_PATH}")
     return 0
 
 
 def make_parser():
-    parser = argparse.ArgumentParser(prog=TOOL_NAME, description="Unbound のパッケージを取得し、照合して入れ替えます。")
+    parser = argparse.ArgumentParser(prog=TOOL_NAME, description="Unbound のパッケージを取得し、照合して更新します。")
     sub = parser.add_subparsers(dest="command", metavar="コマンド")
-    item = sub.add_parser("update", help="公開されているバージョンへ入れ替える（既定は最新）")
+    item = sub.add_parser("update", help="公開されているバージョンへ更新する（既定は最新）")
     item.add_argument("--version", help="上流のバージョン（例 1.26.2）")
     item.add_argument("--tag", help="リリースのタグ（例 v1.26.2-1）")
-    item.add_argument("--force", action="store_true", help="同じバージョンでも入れ直す")
+    item.add_argument("--force", action="store_true", help="同じバージョンでも再インストールする")
     item.set_defaults(func=cmd_update)
-    sub.add_parser("check", help="導入済みのバージョンと、公開されている最新バージョンを表示する").set_defaults(func=cmd_check)
-    sub.add_parser("verify", help="状態と名前解決を確かめる").set_defaults(func=cmd_verify)
-    sub.add_parser("rollback", help="直前のバージョンへ戻す（設定は変えない）").set_defaults(func=cmd_rollback)
+    sub.add_parser("check", help="インストール済みのバージョンと、公開されている最新バージョンを表示する").set_defaults(func=cmd_check)
+    sub.add_parser("verify", help="状態と名前解決を確認する").set_defaults(func=cmd_verify)
+    sub.add_parser("rollback", help="直前のバージョンへ切り戻す（設定は変更しない）").set_defaults(func=cmd_rollback)
     item = sub.add_parser("save", help="現在の設定を 1 ファイルに保存する（旧サーバーで使う）")
     item.add_argument("--output", required=True)
     item.add_argument("--config-dir", default="")
     item.set_defaults(func=cmd_save)
-    item = sub.add_parser("migrate", help="初回の導入（設定の復元、OS 標準 unbound の除外、ファイアウォールの許可を含む）")
+    item = sub.add_parser("migrate", help="初回インストール（設定の復元、OS 標準 unbound の除外、ファイアウォールの許可を含む）")
     item.add_argument("--config", help="save で保存したファイル")
     item.add_argument("--version")
     item.add_argument("--tag")
@@ -1156,7 +1156,7 @@ def make_parser():
     item.add_argument("--target", help=argparse.SUPPRESS)
     item.set_defaults(func=cmd_self_update)
     sub.add_parser("uninstall", help="除外設定とファイアウォールの許可を元に戻す").set_defaults(func=cmd_uninstall)
-    item = sub.add_parser("init", help="設定ファイルを作る")
+    item = sub.add_parser("init", help="設定ファイルを作成する")
     item.add_argument("--repository", required=True)
     item.set_defaults(func=cmd_init)
     return parser

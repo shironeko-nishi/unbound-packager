@@ -37,48 +37,51 @@ class Notifier:
             ]
         }
         self.sent.append((severity, title, body))
-        log(f"通知［{severity}］{title}")
+        log(f"通知 [{severity}] {title}")
         if not self.url:
             return False
         try:
             self.sender(self.url, payload)
             return True
         except Exception as exc:
-            log(f"通知を送れませんでした（{type(exc).__name__}）。処理は続けます。")
+            log(f"通知を送信できませんでした（{type(exc).__name__}）。処理を続行します。")
             return False
 
 
 def new_version(version, run_url):
-    return ("info", f"Unbound の新しいバージョン {version} を検知しました", f"ビルドとテストを始めます。\n{run_url}")
+    return ("info", f"Unbound の新しいバージョン {version} を検知しました", f"ビルドとテストを開始します。\n実行ログ: {run_url}")
 
 
 def released(version, tag, summary, unpackaged, release_url):
     body = (
         f"バージョン {version} のビルドとテストに合格し、公開しました（{tag}）。\n\n{summary}\n\n"
-        "更新するには、各 DNS サーバーで次を実行してください（1 台で確かめてから、残りへ進めます）。\n"
-        f"```\nsudo unbound-update update --version {version}\n```\n{release_url}"
+        "更新するには、各 DNS サーバーで次を実行してください。1 台で動作を確認してから、残りのサーバーへ進めてください。\n"
+        f"```\nsudo unbound-update update --version {version}\n```\nリリース: {release_url}"
     )
     if unpackaged:
         listing = "\n".join(unpackaged[:30])
-        body += f"\n\nパッケージに入っていないファイルがあります。上流で追加されたファイルの可能性があります。\n```\n{listing}\n```"
+        body += f"\n\nパッケージに含まれていないファイルがあります。上流で追加されたファイルの可能性があります。\n```\n{listing}\n```"
     return ("success", f"Unbound {version} を公開しました", body)
 
 
 def failed(version, stage, detail, attempt, max_attempts, run_url):
     remaining = max_attempts - attempt
-    tail = "次の実行で、もう一度試します。" if remaining > 0 else "自動の再試行は終わりました。原因を調べてください。"
+    if remaining > 0:
+        tail = f"次回の実行で再試行します（自動再試行は残り {remaining} 回）。"
+    else:
+        tail = "自動再試行の上限に達しました。原因を調べてから、手動で実行してください。"
     return (
         "error",
-        f"Unbound {version} の{stage}に失敗しました（{attempt}/{max_attempts} 回目）",
-        f"{detail[-1200:]}\n\n{tail}\n{run_url}",
+        f"Unbound {version}: {stage}に失敗しました（{attempt}/{max_attempts} 回目）",
+        f"{detail[-1200:]}\n\n{tail}\n実行ログ: {run_url}",
     )
 
 
 def gave_up(version, max_attempts):
     return (
         "warning",
-        f"Unbound {version} の自動の再試行を終了しました",
-        f"{max_attempts} 回失敗しました。次の新しいバージョンが出るか、手動で実行するまで、自動では試しません。",
+        f"Unbound {version}: 自動再試行を終了しました",
+        f"{max_attempts} 回失敗し、自動再試行の上限に達しました。新しいバージョンが公開されるか、手動で実行するまで、このバージョンは自動ではビルドしません。",
     )
 
 
@@ -86,5 +89,5 @@ def heartbeat(upstream, published):
     return (
         "info",
         "定期実行は動いています（月次の確認）",
-        f"上流の最新バージョン: {upstream}\n公開済みの最新: {published or 'なし'}\nこの通知が毎月 1 日に届かなければ、定期実行が止まっています。",
+        f"上流の最新バージョン: {upstream}\n公開済みの最新リリース: {published or 'なし'}\nこの通知が毎月 1 日に届かない場合は、定期実行が止まっています。",
     )

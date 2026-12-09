@@ -165,11 +165,11 @@ class InTestOutputTest(unittest.TestCase):
         spec.loader.exec_module(module)
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            module.record("全サブパッケージの導入", True)
-            module.record("名前解決と DNSSEC の確認", False, "example.com（127.0.0.1）: 名前解決できません（rcode 2）\n次の行")
+            module.record("全サブパッケージのインストール", True)
+            module.record("名前解決と DNSSEC の検証", False, "example.com（127.0.0.1）: 名前解決できません（rcode 2）\n次の行")
         self.assertEqual(
             buffer.getvalue(),
-            "OK 全サブパッケージの導入\nNG 名前解決と DNSSEC の確認\n   example.com（127.0.0.1）: 名前解決できません（rcode 2）\n   次の行\n",
+            "OK 全サブパッケージのインストール\nNG 名前解決と DNSSEC の検証\n   example.com（127.0.0.1）: 名前解決できません（rcode 2）\n   次の行\n",
         )
         self.assertNotIn("合格", buffer.getvalue())
 

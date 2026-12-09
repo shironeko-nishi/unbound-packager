@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import containers, notify, release, signing, upstream, versions
 from .github import GitHub, http_transport
-from .util import LOG, UbpError, add_secret, eprint, log, run
+from .util import LOG, UbpError, add_secret, annotate, eprint, log, run
 
 CODE = Path(__file__).resolve().parents[2]
 DOCUMENTS = ("README.md", "SECURITY.md", "NOTICE.md", "CLAUDE.md", "LICENSE")
@@ -36,7 +36,7 @@ def output(**values):
     path = env("GITHUB_OUTPUT")
     for key, value in values.items():
         text = str(value).lower() if isinstance(value, bool) else str(value)
-        log(f"{key}={text}")
+        log(f"[output] {key}={text}")
         if path:
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(f"{key}={text}\n")
@@ -71,12 +71,27 @@ def decide(requested, rebuild, manual, tags, attempts, maximum, latest):
     versions.parse(version)
     revs = release.revisions(tags, version)
     if rebuild:
-        return {"version": version, "revision": (revs[-1] if revs else 0) + 1, "needed": True, "reason": "作り直しの指定"}
+        return {"version": version, "revision": (revs[-1] if revs else 0) + 1, "needed": True, "reason": "再ビルドの指定"}
     if revs:
-        return {"version": version, "revision": revs[-1], "needed": False, "reason": "公開済み"}
+        return {"version": version, "revision": revs[-1], "needed": False, "reason": f"{release.tag_name(version, revs[-1])} として公開済み"}
     if attempts >= maximum and not manual:
-        return {"version": version, "revision": 1, "needed": False, "reason": f"{maximum} 回失敗したため、自動では試さない"}
+        return {"version": version, "revision": 1, "needed": False, "reason": f"{maximum} 回失敗し、自動再試行の上限に達している"}
+    if attempts >= maximum:
+        return {"version": version, "revision": 1, "needed": True, "reason": "未公開のバージョン。手動実行のため、自動再試行の上限の対象外"}
     return {"version": version, "revision": 1, "needed": True, "reason": "未公開のバージョン"}
+
+
+def decision_summary(result, requested, attempts, maximum, published):
+    lines = [
+        f"対象のバージョン: {result['version']}（{'手動で指定' if requested else '上流の最新'}）",
+        f"公開済みの最新リリース: {published or 'なし'}",
+        f"このバージョンの失敗回数: {attempts} 回（自動再試行の上限: {maximum} 回）",
+    ]
+    if result["needed"]:
+        lines.append(f"判定: ビルドします（{result['reason']}。ビルド番号 {result['revision']}）。")
+    else:
+        lines.append(f"判定: ビルドしません（{result['reason']}）。")
+    return "\n".join(lines)
 
 
 def cmd_detect(args):
@@ -85,16 +100,17 @@ def cmd_detect(args):
     gh = github()
     tags = gh.release_tags()
     attempts = gh.attempts(latest)
+    maximum = options()["max_attempts"]
     result = decide(
         requested, env("INPUT_REBUILD") == "true", env("GITHUB_EVENT_NAME") == "workflow_dispatch",
-        tags, attempts, options()["max_attempts"], latest,
+        tags, attempts, maximum, latest,
     )
-    log(f"上流のバージョン: {result['version']}（{result['reason']}）")
     published = sorted((p for p in map(release.parse_tag, tags) if p), key=lambda p: (versions.parse(p[0]), p[1]))
+    newest = release.tag_name(*published[-1]) if published else ""
+    log(decision_summary(result, requested, attempts, maximum, newest))
     output(
         version=result["version"], revision=result["revision"], needed=result["needed"],
-        attempt=attempts + 1, first=result["needed"] and attempts == 0,
-        published=release.tag_name(*published[-1]) if published else "",
+        attempt=attempts + 1, first=result["needed"] and attempts == 0, published=newest,
     )
     return 0
 
@@ -117,6 +133,15 @@ def changed_files(base, head, cwd):
     return [name for name in out.split("\0") if name]
 
 
+def file_listing(files, limit=10):
+    if not files:
+        return "変更されたファイルはありません。"
+    lines = [f"変更されたファイル（{len(files)} 件）:"] + [f"  {name}" for name in files[:limit]]
+    if len(files) > limit:
+        lines.append(f"  ほか {len(files) - limit} 件")
+    return "\n".join(lines)
+
+
 def cmd_changes(args):
     base, head = env("UBP_BASE_SHA"), env("UBP_HEAD_SHA")
     if env("GITHUB_EVENT_NAME") != "pull_request" or not base or not head:
@@ -129,14 +154,16 @@ def cmd_changes(args):
         log(str(exc))
         files = None
     if files is None:
-        log("変更されたファイルを調べられなかったため、ビルドとテストも行います。")
+        log("変更されたファイルを特定できなかったため、ビルドとテストも行います。")
         build = True
-    elif documents_only(files):
-        log(f"文書だけの変更です（{len(files)} ファイル）。ビルドとテストは省きます。")
-        build = False
     else:
-        log("文書以外の変更があるため、ビルドとテストを行います。")
-        build = True
+        log(file_listing(files))
+        if documents_only(files):
+            log("文書だけの変更のため、ビルドとテストはスキップします。")
+            build = False
+        else:
+            log("文書だけの変更ではないため、ビルドとテストを行います。")
+            build = True
     output(build=build)
     return 0
 
@@ -177,12 +204,13 @@ def cmd_pipeline(args):
             import server_test
 
             for os_name in os_names:
-                with stage(f"サーバー側コマンドの実地テスト（{os_name}）", record):
+                with stage(f"unbound-update の実地テスト（{os_name}）", record):
                     server_test.run(CODE, work, os_name, release.tag_name(version, revision), opts["checks"])
     except UbpError as exc:
         record["detail"] = str(exc)
         failure.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
         log(f"ビルドとテスト: NG（{record['stage']}）\n{exc}")
+        annotate("error", f"{record['stage']}に失敗しました", record["detail"][-3000:])
         return 1
     log("ビルドとテスト: すべて OK")
     return 0
@@ -200,7 +228,7 @@ def cmd_sign(args):
     load_combined()
     key = signing.public_key(CODE)
     signing.sign_release(str(work_dir() / "release"), env("RELEASE_SIGNING_KEY"), key)
-    log(f"SHA256SUMS に署名し、リポジトリの公開鍵で確かめました（{key.split()[0]}）。")
+    log(f"SHA256SUMS に署名し、リポジトリの公開鍵で検証しました（{key.split()[0]}）。")
     return 0
 
 
@@ -236,11 +264,11 @@ def cmd_on_success(args):
 def cmd_on_failure(args):
     version = env("UBP_VERSION")
     maximum = options()["max_attempts"]
-    record = {"stage": "準備または公開", "detail": "ログを確認してください。"}
+    record = {"stage": "準備または公開", "detail": "実行ログを確認してください。"}
     path = work_dir() / "failure.json"
     if path.exists():
         record = json.loads(path.read_text(encoding="utf-8"))
-    body = f"{record['stage']}に失敗しました。\n\n```\n{record['detail'][-3000:]}\n```\n\n実行の記録: {run_url()}"
+    body = f"{record['stage']}に失敗しました。\n\n```\n{record['detail'][-3000:]}\n```\n\n実行ログ: {run_url()}"
     attempt = int(env("UBP_ATTEMPT", "1"))
     try:
         attempt = github().record_failure(version, body)
@@ -256,10 +284,17 @@ def cmd_on_failure(args):
 def cmd_keepalive(args):
     name = env("UBP_WORKFLOW_FILE", "release.yml")
     try:
-        ok = github().enable_workflow(name)
-        log("ワークフローを有効化し直しました。" if ok else "ワークフローの有効化は受け付けられませんでした。")
+        status = github().enable_workflow(name)
     except UbpError as exc:
-        log(str(exc))
+        log(f"定期実行の維持: {exc}")
+        annotate("warning", "定期実行の維持に失敗しました", str(exc))
+    else:
+        if status == 204:
+            log("定期実行の維持: ワークフローの有効状態を更新しました。")
+        else:
+            message = f"ワークフローの有効状態を更新できませんでした（HTTP {status}）。"
+            log(f"定期実行の維持: {message}")
+            annotate("warning", "定期実行の維持に失敗しました", message)
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
     if env("GITHUB_EVENT_NAME") == "schedule" and today.day == 1:
         notifier().send(*notify.heartbeat(env("UBP_VERSION") or "不明", env("UBP_PUBLISHED")))

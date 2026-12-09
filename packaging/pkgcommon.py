@@ -64,7 +64,7 @@ def extract_stripped(tarball, target):
         for member in tar.getmembers():
             parts = member.name.split("/")
             if member.name.startswith("/") or ".." in parts:
-                fail(f"ソースの tar に危険な名前があります: {member.name}")
+                fail(f"ソースの tar に危険なパスがあります: {member.name}")
             if len(parts) < 2 or not parts[1]:
                 continue
             member.name = "/".join(parts[1:])
@@ -90,7 +90,7 @@ def sha256(path):
 def one(pattern, what):
     found = sorted(glob.glob(pattern))
     if len(found) != 1:
-        fail(f"{what}が 1 つに決まりません（{len(found)} 個）: {pattern}")
+        fail(f"{what}を 1 つに特定できません（{len(found)} 個）: {pattern}")
     return found[0]
 
 

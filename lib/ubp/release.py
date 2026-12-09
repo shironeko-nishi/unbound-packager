@@ -100,7 +100,7 @@ def notes(combined, repository):
         f"Unbound {combined['upstream']} の非公式ビルドです。",
         "",
         "NLnet Labs、Rocky Enterprise Software Foundation、Red Hat、Canonical、Debian のいずれとも関係のない、個人によるビルドです。",
-        "出どころとライセンスは NOTICE.md にあります。ソースパッケージ（SRPM と deb のソース一式）も、このリリースに含まれています。",
+        "ライセンスとソースの入手元は NOTICE.md に記載しています。ソースパッケージ（SRPM と deb のソース一式）も、このリリースに含まれています。",
         "",
         "## 内容",
         "",
@@ -127,15 +127,17 @@ def notes(combined, repository):
             out.append(f"| `{patch['name']}` | {ACTION_LABELS.get(patch['action'], patch['action'])} | {patch['reason']} |")
         out.append("")
     if unpackaged:
-        out += ["## パッケージに入っていないファイル", "", "```", *unpackaged, "```", ""]
+        out += ["## パッケージに含まれていないファイル", "", "```", *unpackaged, "```", ""]
     out += [
-        "## 更新のしかた",
+        "## 更新手順",
         "",
         "```",
         f"sudo unbound-update update --version {combined['upstream']}",
         "```",
         "",
-        f"ファイルの SHA-256 は `SHA256SUMS` にあります。使い方は https://github.com/{repository}/blob/main/docs/usage.md を見てください。",
+        "各ファイルの SHA-256 は `SHA256SUMS` に記載しています。"
+        "`SHA256SUMS.sig` は `SHA256SUMS` への署名で、`unbound-update` はこの署名を検証してから、取得したファイルを照合します。",
+        f"使い方は [docs/usage.md](https://github.com/{repository}/blob/main/docs/usage.md) を参照してください。",
     ]
     return "\n".join(out) + "\n"
 

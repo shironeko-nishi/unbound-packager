@@ -16,54 +16,68 @@
 
 ## 特徴
 
-- 上流の新しいバージョンが出ると、GitHub Actions が自動でビルドし、コンテナでテストしてから公開します。
+- 上流で新しいバージョンが公開されると、GitHub Actions が自動でビルドし、コンテナでテストしてから公開します。
 - パッケージングには各 OS の公式ソースパッケージを使い、上流のバージョンだけを差し替えます。新しいバージョンに取り込み済みのパッチは外します。
 - ビルドオプションを両 OS で統一しています（[`packaging/options.json`](packaging/options.json)）。
   - 有効: Python モジュールとバインディング、subnet、dnstap、systemd、DoH、TCP Fast Open、ECDSA、SHA-2
   - 無効: cachedb、ipsecmod、GOST、SHA-1 署名の検証（RFC 9905 に沿う）、既定の chroot（設定で指定したときだけ chroot します）
-- 上流のソースの署名は NLnet Labs のリリース署名鍵 G2 で検証します。
-- 公開する `SHA256SUMS` にはこのリポジトリ専用の鍵で署名します（OpenSSH の `ssh-keygen -Y`）。`unbound-update` は、埋め込んだ公開鍵で署名を確かめてから、パッケージを照合します。
+- 上流のソースの署名は、NLnet Labs のリリース署名鍵 G2 で検証します。
+- 公開する `SHA256SUMS` には、このリポジトリ専用の鍵で署名します（OpenSSH の `ssh-keygen -Y`）。`unbound-update` は、埋め込みの公開鍵で署名を検証してから、各パッケージの SHA-256 を照合します。
 
-## 使い方
+## クイックスタート
 
-DNS サーバーに `unbound-update` を置き、取得元を設定します。署名の確認には `ssh-keygen`（Rocky Linux では openssh、Ubuntu では openssh-client に含まれます）が必要です。
+DNS サーバーで次の手順を実行します。署名の検証には `ssh-keygen` が必要です（ない場合は、Rocky Linux では openssh-clients、Ubuntu では openssh-client をインストールします）。
 
-まず、ファイルを取得して確かめます。
+1. 一時ディレクトリで `unbound-update` を取得し、署名の検証と SHA-256 の照合を行います（以降の手順も同じシェルで実行します）。
 
-```
-curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/unbound-update
-curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/SHA256SUMS
-curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/SHA256SUMS.sig
-echo 'unbound-packager namespaces="unbound-packager-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPo9E4zPNh46kOUFbk8L9L4EcHQcr5mzWUR7TEhtwmiy unbound-packager release' > allowed_signers
-ssh-keygen -Y verify -f allowed_signers -I unbound-packager -n unbound-packager-release -s SHA256SUMS.sig < SHA256SUMS
-sha256sum --ignore-missing -c SHA256SUMS
-```
+   ```
+   work=$(mktemp -d) && cd "$work"
+   curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/unbound-update
+   curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/SHA256SUMS
+   curl -fsSLO https://github.com/shironeko-nishi/unbound-packager/releases/latest/download/SHA256SUMS.sig
+   echo 'unbound-packager namespaces="unbound-packager-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPo9E4zPNh46kOUFbk8L9L4EcHQcr5mzWUR7TEhtwmiy unbound-packager release' > allowed_signers
+   ssh-keygen -Y verify -f allowed_signers -I unbound-packager -n unbound-packager-release -s SHA256SUMS.sig < SHA256SUMS
+   sha256sum --ignore-missing -c SHA256SUMS
+   ```
 
-署名と SHA-256 の確認に成功したら、次を実行します。
+2. 検証と照合の両方に成功したら、`unbound-update` をインストールして初期設定します。
 
-```
-sudo install -m 755 unbound-update /usr/local/sbin/unbound-update
-sudo unbound-update init --repository shironeko-nishi/unbound-packager
-```
+   ```
+   sudo install -m 755 unbound-update /usr/local/sbin/unbound-update
+   cd ~ && rm -rf "$work"
+   sudo unbound-update init --repository shironeko-nishi/unbound-packager
+   ```
 
-最初の導入には `migrate`、以後の更新には `update` を使います。
+3. Unbound の初回インストールでは、`migrate` を 1 回だけ実行します。
 
-```
-sudo unbound-update migrate
-sudo unbound-update update
-```
+   ```
+   sudo unbound-update migrate
+   ```
 
-`unbound-update` は、パッケージを取得して SHA-256 を照合してから導入し、`unbound-checkconf` を実行して、起動と名前解決を確かめます。どれかに失敗したら、元のバージョンと設定へ切り戻します。また、OS 標準の unbound を自動更新の対象から外します。
+4. 2 回目以降の更新では、`update` を実行します。
 
-設定項目、副作用と戻し方、うまくいかないときの対処は、[docs/usage.md](docs/usage.md) にあります。
+   ```
+   sudo unbound-update update
+   ```
+
+`unbound-update` は、パッケージの SHA-256 を照合してからインストールし、`unbound-checkconf`、起動、名前解決を確認します。`update` でいずれかに失敗した場合は、元のバージョンと設定へ切り戻し（ロールバック）します。また、OS 標準の unbound を自動更新の対象から外します。詳しい手順と設定項目は [docs/usage.md](docs/usage.md) にあります。
 
 ## 注意
 
-- 署名で確かめられるのは、ファイルがこのリポジトリの署名鍵で署名されたときのままであることまでです。リリースのファイルだけが差し替えられた場合は検出できますが、このリポジトリのワークフローを動かせる人は署名もできるため、その人による差し替えは検出できません。
+- 署名で検証できるのは、ファイルがこのリポジトリの署名鍵で署名されたときのままであることまでです。リリースのファイルだけが差し替えられた場合は検出できますが、リポジトリ管理者などワークフローの実行権限を持つ人物は署名もできるため、その人物による差し替えは検出できません。
 - SHA-1 署名の検証を無効にしているため、SHA-1 系の署名だけのゾーンは未署名として扱われます。
-- 自分で運用したい場合は、フォークして使ってください（[docs/maintenance.md](docs/maintenance.md)）。
-- 脆弱性の報告先とサポートの範囲は、[SECURITY.md](SECURITY.md) にあります。
+- 自分で運用する場合は、フォークしてください。手順は [docs/maintenance.md](docs/maintenance.md) にあります。
 
 ## ライセンス
 
-このリポジトリのコードと文書は MIT License です（[LICENSE](LICENSE)）。公開するパッケージの出どころとライセンスは、[NOTICE.md](NOTICE.md) にあります。
+このリポジトリのコードと文書は MIT License です（[LICENSE](LICENSE)）。公開するパッケージのライセンスとソースの入手元は、[NOTICE.md](NOTICE.md) にあります。
+
+## ドキュメント
+
+| 文書 | 内容 |
+| --- | --- |
+| [docs/usage.md](docs/usage.md) | `unbound-update` の使い方（インストール、初回インストール、更新、設定、トラブルシューティング） |
+| [docs/maintenance.md](docs/maintenance.md) | リポジトリの運用（自動リリースの仕組み、初期セットアップ、日常の運用、改修時のガイドライン） |
+| [docs/verification.md](docs/verification.md) | 自動テストと CI で確認していることと、仕様の出典 |
+| [SECURITY.md](SECURITY.md) | 脆弱性の報告先とサポートの範囲 |
+| [NOTICE.md](NOTICE.md) | 公開するパッケージのライセンスとソースの入手元 |

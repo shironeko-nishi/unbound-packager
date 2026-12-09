@@ -31,7 +31,7 @@ def main():
     c.say(f"OS のソースパッケージ: {old_full}（{distribution}）")
     old_orig = [p for p in glob.glob(os.path.join(DEB, "unbound_*.orig.tar.*")) if not p.endswith((".asc", ".sig"))]
     if len(old_orig) != 1:
-        c.fail("旧バージョンの orig.tar が 1 つに決まりません。")
+        c.fail("旧バージョンの orig.tar を 1 つに特定できません。")
     new_tar = os.path.join(c.IN, f"unbound-{args.version}.tar.gz")
     c.extract_stripped(old_orig[0], "/work/tree/old")
     c.extract_stripped(new_tar, "/work/tree/new")
@@ -146,7 +146,7 @@ def main():
     for pattern in ("*.dsc", "*.debian.tar.*", "*.orig.tar.*"):
         sources_out += glob.glob(os.path.join(parent, pattern))
     if not any(path.endswith(".dsc") for path in sources_out):
-        c.fail("deb のソースパッケージ（.dsc）が作られていません。")
+        c.fail("deb のソースパッケージ（.dsc）が作成されていません。")
     c.write_manifest("ubuntu2604", args.version, pkg_version, [(n, p) for n, p in built.items() if n in expected],
                      expected, decisions, unpackaged,
                      {"distro_source": old_full, "licenses": licenses.all_licenses(copyright_text)}, sources=sources_out)

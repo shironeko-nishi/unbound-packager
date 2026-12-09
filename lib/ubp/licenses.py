@@ -29,7 +29,7 @@ def check_packaging(text, allowed):
     if unexpected:
         raise UbpError(
             "パッケージングのライセンスが想定と違います: " + "、".join(unexpected)
-            + "。公開してよい条件かを確かめ、packaging/options.json の allowed_packaging_licenses を見直してください。"
+            + "。公開してよい条件かを確認し、packaging/options.json の allowed_packaging_licenses を見直してください。"
         )
     return found
 
@@ -37,7 +37,7 @@ def check_packaging(text, allowed):
 def check_spec_license(value, allowed):
     if value not in allowed:
         raise UbpError(
-            f"spec の License が想定と違います: {value}。公開してよい条件かを確かめ、packaging/options.json の allowed_spec_licenses を見直してください。"
+            f"spec の License が想定と違います: {value}。公開してよい条件かを確認し、packaging/options.json の allowed_spec_licenses を見直してください。"
         )
     return value
 

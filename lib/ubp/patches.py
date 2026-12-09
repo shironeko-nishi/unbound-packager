@@ -24,10 +24,11 @@ class PatchError(UbpError):
 
 
 ACTION_LABELS = {"adopt": "○", "rebased": "○", "drop": "×"}
+ACTION_NAMES = {"adopt": "適用", "rebased": "修正して適用", "drop": "適用しない"}
 
 
 def describe(name, action, reason):
-    return f"パッチ {name}: {ACTION_LABELS.get(action, action)} {reason}"
+    return f"パッチ {name}: {ACTION_LABELS.get(action, '?')} {ACTION_NAMES.get(action, action)}（{action}）。理由: {reason}"
 
 
 @dataclass
@@ -61,7 +62,7 @@ def applies_reversed(tree, patch_file, strip=1):
 
 def apply(tree, patch_file, fuzz=0, strip=1):
     if not _patch(tree, patch_file, strip, f"--fuzz={fuzz}", "--no-backup-if-mismatch"):
-        raise PatchError(f"パッチを当てられません: {os.path.basename(patch_file)}")
+        raise PatchError(f"パッチを適用できません: {os.path.basename(patch_file)}")
 
 
 def header(text):
@@ -196,26 +197,27 @@ def _decide_one(name, path, text, old_cur, new_cur, new_version, drop_globs, wor
         last = [advisory(cve) for cve in cves]
         if all(last) and all(_version(item) < _version(new_version) for item in last):
             detail = "、".join(f"{cve} の影響は {item} まで" for cve, item in zip(cves, last))
-            return Decision(name, "drop", f"NLnet Labs の告知では、{detail}で、{new_version} は影響を受けない")
+            return Decision(name, "drop", f"NLnet Labs の告知によると、{detail}で、Unbound {new_version} は影響を受けない")
     if commit_checker:
         for commit in commits:
             if commit_checker(commit, new_version):
                 return Decision(name, "drop", f"この修正（Unbound のコミット {commit[:12]}）は、Unbound {new_version} に含まれる")
     if applies_reversed(new_cur, path, strip):
-        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（ソースにパッチの変更があることを確認）")
+        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（パッチを逆向きに適用できることで確認）")
     if applies(new_cur, path, strip):
         apply(new_cur, path, strip=strip)
-        return Decision(name, "adopt", "そのまま適用")
+        return Decision(name, "adopt", f"Unbound {new_version} のソースにそのまま適用できる")
     out_path = os.path.join(workdir, "rebased-" + name)
     result = three_way(old_cur, new_cur, path, workdir, out_path, strip)
     if result is None:
-        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（{new_version} 用に修正すると変更が残らないことで確認）")
+        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（3-way マージで修正すると差分が残らないことで確認）")
     if result is False:
         raise PatchError(
-            f"パッチ {name} は、そのままでも逆向きでも当たらず、3-way merge でも当て直せませんでした。人の判断が必要です。"
+            f"パッチ {name} を適用できませんでした。Unbound {new_version} のソースにはそのままでは当たらず、"
+            "取り込み済みとも判定できず、3-way マージでも衝突しました。人の判断が必要です。"
         )
     apply(new_cur, out_path, strip=strip)
-    return Decision(name, "rebased", f"Unbound {new_version} 用に修正してから適用", new_path=out_path)
+    return Decision(name, "rebased", f"Unbound {new_version} のソースにはそのまま適用できないため、3-way マージで修正", new_path=out_path)
 
 
 def _version(text):

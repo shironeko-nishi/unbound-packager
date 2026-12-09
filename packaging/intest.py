@@ -80,13 +80,13 @@ def main():
     else:
         sh(["apt-get", "update"])
         rc, out = sh(["apt-get", "-y", "install", *debs], env={"DEBIAN_FRONTEND": "noninteractive"})
-    record("全サブパッケージの導入", rc == 0, out)
+    record("全サブパッケージのインストール", rc == 0, out)
     if rc == 0:
         binary = shutil.which("unbound") or "/usr/sbin/unbound"
         rc, out = sh([binary, "-V"])
         info = pkgedit.parse_unbound_version_output(out)
         missing = pkgedit.check_configure_line(info["configure"], opts["configure"])
-        record("統一したビルドオプション", rc == 0 and not missing, "足りないオプション: " + " ".join(missing))
+        record("統一したビルドオプション", rc == 0 and not missing, "不足しているオプション: " + " ".join(missing))
         record("リンクされたモジュール", info["modules"] == opts["expected_modules"], f"実際: {info['modules']}")
         rc, out = sh(["readelf", "-h", binary])
         record("PIE", rc == 0 and "DYN" in out, out[-200:])
@@ -112,21 +112,21 @@ def main():
         agent = load_agent()
         try:
             agent.start_and_watch(8)
-            record("unbound ユニットの起動と安定", True)
+            record("unbound ユニットの起動と安定稼働", True)
         except agent.StepError as exc:
-            record("unbound ユニットの起動と安定", False, exc.detail)
+            record("unbound ユニットの起動と安定稼働", False, exc.detail)
         sh(["unbound-control", "set_option", "val-log-level:", "2"])
         time.sleep(2)
         try:
             agent.local_check(checks.get("checks", {}))
-            record("名前解決と DNSSEC の確認", True)
+            record("名前解決と DNSSEC の検証", True)
         except agent.StepError as exc:
             names = list(checks.get("checks", {}).get("resolve", [])) + [checks.get("checks", {}).get("dnssec_valid", "")]
-            print("[診断] 名前解決と DNSSEC の確認に失敗したため、詳しい情報を出力します。", flush=True)
+            print("[診断] 名前解決と DNSSEC の検証に失敗したため、詳細な情報を出力します。", flush=True)
             print(diagnose([name for name in names if name]), flush=True)
             rc, out = sh(["journalctl", "-u", "unbound", "-n", "60", "--no-pager"])
             print("[診断] unbound の直近のログ（journalctl -u unbound、60 行）:\n" + out, flush=True)
-            record("名前解決と DNSSEC の確認", False, exc.detail + "\n" + out[-600:])
+            record("名前解決と DNSSEC の検証", False, exc.detail + "\n" + out[-600:])
     ok = all(r["ok"] for r in RESULTS)
     with open(args.report, "w", encoding="utf-8") as handle:
         json.dump({"ok": ok, "results": RESULTS}, handle, ensure_ascii=False)
