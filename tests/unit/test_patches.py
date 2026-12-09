@@ -31,6 +31,13 @@ def diff(base, files, out, header=""):
         shutil.rmtree(work)
 
 
+class DescribeTest(unittest.TestCase):
+    def test_each_action_is_shown_separately(self):
+        self.assertEqual(patches.describe("a.patch", "adopt", "理由 A"), "パッチ a.patch: ○ 適用（adopt）。理由: 理由 A")
+        self.assertEqual(patches.describe("b.patch", "rebased", "理由 B"), "パッチ b.patch: ○ 修正して適用（rebased）。理由: 理由 B")
+        self.assertEqual(patches.describe("c.patch", "drop", "理由 C"), "パッチ c.patch: × 適用しない（drop）。理由: 理由 C")
+
+
 @unittest.skipUnless(shutil.which("patch") and shutil.which("git") and shutil.which("diff"), "patch、git、diff が必要")
 class PatchDecisionTest(unittest.TestCase):
     def setUp(self):
@@ -49,12 +56,13 @@ class PatchDecisionTest(unittest.TestCase):
     def test_adopt_when_applies(self):
         decision = self.decide({}, {"a.c": OLD["a.c"].replace("five", "FIVE")})
         self.assertEqual(decision.action, "adopt")
+        self.assertEqual(decision.reason, "Unbound 1.26.2 のソースにそのまま適用できる")
 
     def test_drop_when_already_upstream(self):
         changed = OLD["a.c"].replace("five", "FIVE")
         decision = self.decide({"a.c": changed}, {"a.c": changed})
         self.assertEqual(decision.action, "drop")
-        self.assertIn("ソースにパッチの変更があることを確認", decision.reason)
+        self.assertIn("パッチを逆向きに適用できることで確認", decision.reason)
 
     def test_drop_by_policy(self):
         decision = self.decide({}, {"a.c": OLD["a.c"].replace("five", "FIVE")}, name="unbound-system-tls.patch")
@@ -84,6 +92,7 @@ class PatchDecisionTest(unittest.TestCase):
         new_text = OLD["a.c"].replace("three", "THREE").replace("seven", "SEVEN")
         decision = self.decide({"a.c": new_text}, {"a.c": OLD["a.c"].replace("five", "FIVE")})
         self.assertEqual(decision.action, "rebased")
+        self.assertIn("3-way マージで修正", decision.reason)
         check = os.path.join(self.tmp, "check")
         shutil.copytree(self.new, check)
         self.assertTrue(patches.applies(check, decision.new_path))
@@ -91,8 +100,10 @@ class PatchDecisionTest(unittest.TestCase):
         self.assertEqual(open(os.path.join(check, "a.c")).read(), new_text.replace("five", "FIVE"))
 
     def test_conflict_stops(self):
-        with self.assertRaises(patches.PatchError):
+        with self.assertRaises(patches.PatchError) as caught:
             self.decide({"a.c": OLD["a.c"].replace("five", "CINQ")}, {"a.c": OLD["a.c"].replace("five", "FIVE")})
+        self.assertIn("パッチ fix.patch を適用できませんでした。", str(caught.exception))
+        self.assertIn("3-way マージでも衝突しました", str(caught.exception))
 
     def test_later_patch_sees_earlier_one(self):
         write(self.new, OLD)
@@ -136,7 +147,7 @@ class PatchDecisionTest(unittest.TestCase):
         added = {"testdata/t.rpl": "one\ntwo\n"}
         decision = self.decide(added, added)
         self.assertEqual(decision.action, "drop")
-        self.assertIn("ソースにパッチの変更があることを確認", decision.reason)
+        self.assertIn("パッチを逆向きに適用できることで確認", decision.reason)
 
     def test_unapplied_patch_is_not_taken_as_reversed(self):
         path = os.path.join(self.tmp, "y.patch")

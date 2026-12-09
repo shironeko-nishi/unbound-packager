@@ -8,7 +8,7 @@ on:
         required: false
         default: ""
       rebuild:
-        description: "公開済みのバージョンを、ビルド番号を上げて作り直す"
+        description: "ビルド番号を上げて再ビルドする"
         type: boolean
         default: false
   schedule:
@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: 失敗の記録の保存
+      - name: 失敗情報の保存
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -153,7 +153,7 @@ jobs:
           name: release
           path: ${{ runner.temp }}/ubp/release
 
-      - name: 失敗の記録の取得
+      - name: 失敗情報の取得
         if: needs.publish.result != 'success'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

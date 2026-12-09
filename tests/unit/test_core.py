@@ -1,3 +1,4 @@
+import contextlib
 import importlib.machinery
 import importlib.util
 import io
@@ -57,15 +58,33 @@ class DecideTest(unittest.TestCase):
     def test_published_version_is_skipped(self):
         result = self.decide(tags=["v1.26.2-1"])
         self.assertEqual((result["needed"], result["revision"]), (False, 1))
+        self.assertEqual(result["reason"], "v1.26.2-1 として公開済み")
 
     def test_gives_up_after_three_failures_but_manual_run_still_works(self):
-        self.assertFalse(self.decide(attempts=3)["needed"])
+        stopped = self.decide(attempts=3)
+        self.assertFalse(stopped["needed"])
+        self.assertEqual(stopped["reason"], "3 回失敗し、自動再試行の上限に達している")
         self.assertTrue(self.decide(attempts=2)["needed"])
-        self.assertTrue(self.decide(attempts=3, manual=True)["needed"])
+        manual = self.decide(attempts=3, manual=True)
+        self.assertTrue(manual["needed"])
+        self.assertIn("自動再試行の上限の対象外", manual["reason"])
 
     def test_rebuild_bumps_revision(self):
         result = self.decide(rebuild=True, tags=["v1.26.2-1", "v1.26.2-2"])
-        self.assertEqual((result["needed"], result["revision"]), (True, 3))
+        self.assertEqual((result["needed"], result["revision"], result["reason"]), (True, 3, "再ビルドの指定"))
+
+    def test_decision_summary(self):
+        built = ci.decision_summary(self.decide(tags=["v1.26.1-1"]), "", 1, 3, "v1.26.1-1")
+        self.assertEqual(built.splitlines(), [
+            "対象のバージョン: 1.26.2（上流の最新）",
+            "公開済みの最新リリース: v1.26.1-1",
+            "このバージョンの失敗回数: 1 回（自動再試行の上限: 3 回）",
+            "判定: ビルドします（未公開のバージョン。ビルド番号 1）。",
+        ])
+        skipped = ci.decision_summary(self.decide(requested="1.26.2", tags=["v1.26.2-1"]), "1.26.2", 0, 3, "")
+        self.assertIn("対象のバージョン: 1.26.2（手動で指定）", skipped)
+        self.assertIn("公開済みの最新リリース: なし", skipped)
+        self.assertTrue(skipped.endswith("判定: ビルドしません（v1.26.2-1 として公開済み）。"))
 
     def test_requested_version_and_bad_input(self):
         self.assertEqual(self.decide(requested="1.25.2")["version"], "1.25.2")
@@ -146,7 +165,7 @@ class GitHubTest(unittest.TestCase):
         self.assertFalse(self.gh.close_failure("1.26.2", "合格"))
         self.api.releases = [{"tag_name": "v1.26.2-1"}, {"tag_name": "v9.9.9-1", "draft": True}]
         self.assertEqual(self.gh.release_tags(), ["v1.26.2-1"])
-        self.assertTrue(self.gh.enable_workflow("release.yml"))
+        self.assertEqual(self.gh.enable_workflow("release.yml"), 204)
 
     def test_api_failure_is_reported(self):
         with self.assertRaises(UbpError):
@@ -201,6 +220,9 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(needed, text)
         self.assertNotIn("drop", text)
         self.assertTrue(text.startswith("Unbound 1.26.2 の非公式ビルドです。\n"))
+        for needed in ("## 更新手順", "`SHA256SUMS.sig` は `SHA256SUMS` への署名", "[docs/usage.md](https://github.com/o/r/blob/main/docs/usage.md)"):
+            self.assertIn(needed, text)
+        self.assertNotIn("## 更新のしかた", text)
         calls = []
         with self.assertRaises(UbpError) as caught:
             release.publish(target, combined, "o/r", "abc123", gh=lambda cmd, **kw: calls.append(cmd))
@@ -266,13 +288,16 @@ class NotifyTest(unittest.TestCase):
         severity, title, body = notify.released("1.26.2", "v1.26.2-1", "rocky10: ok", ["rocky10: /x"], "https://example/rel")
         self.assertEqual(severity, "success")
         self.assertIn("sudo unbound-update update --version 1.26.2", body)
-        self.assertIn("1 台で確かめてから", body)
+        self.assertIn("1 台で動作を確認してから、残りのサーバーへ進めてください。", body)
+        self.assertIn("リリース: https://example/rel", body)
         self.assertIn("/x", body)
         _, title, body = notify.failed("1.26.2", "ビルド（rocky10）", "x" * 5000, 1, 3, "https://example/run")
-        self.assertIn("1/3", title)
-        self.assertIn("次の実行で、もう一度試します。", body)
+        self.assertEqual(title, "Unbound 1.26.2: ビルド（rocky10）に失敗しました（1/3 回目）")
+        self.assertIn("次回の実行で再試行します（自動再試行は残り 2 回）。", body)
+        self.assertIn("実行ログ: https://example/run", body)
         self.assertLess(len(body), 1500)
-        self.assertIn("自動の再試行は終わりました", notify.failed("1.26.2", "テスト", "boom", 3, 3, "u")[2])
+        self.assertIn("自動再試行の上限に達しました", notify.failed("1.26.2", "テスト", "boom", 3, 3, "u")[2])
+        self.assertIn("自動再試行の上限に達しました", notify.gave_up("1.26.2", 3)[2])
         self.assertIn("毎月 1 日", notify.heartbeat("1.26.2", "v1.26.2-1")[2])
         self.assertEqual(len(set(notify.COLORS.values())), 4)
 
@@ -286,6 +311,33 @@ class NotifyTest(unittest.TestCase):
 
         self.assertFalse(notify.Notifier("https://discord.example/api/webhooks/9/TOKEN", sender=boom).send("error", "t", "b"))
         self.assertNotIn("TOKEN", redact("failed https://discord.example/api/webhooks/9/TOKEN"))
+        self.assertIn("［マスク済み］", redact("failed https://discord.example/api/webhooks/9/TOKEN"))
+
+    def test_notification_is_logged_with_severity(self):
+        buffer = io.StringIO()
+        echo = util.LOG.echo
+        util.LOG.echo = True
+        try:
+            with contextlib.redirect_stdout(buffer):
+                notify.Notifier("").send("warning", "題名", "本文")
+        finally:
+            util.LOG.echo = echo
+        self.assertIn("通知 [warning] 題名", buffer.getvalue())
+
+
+class WorkflowCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(util.SECRETS.clear)
+        util.SECRETS.clear()
+
+    def test_annotation_is_escaped_and_masked(self):
+        util.add_secret("SECRET-VALUE")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            line = util.annotate("error", "ビルド: rocky10, ubuntu2604", "100%\r\n2 行目 SECRET-VALUE: x, y")
+        self.assertEqual(line, "::error title=ビルド%3A rocky10%2C ubuntu2604::100%25%0D%0A2 行目 ［マスク済み］: x, y")
+        self.assertEqual(buffer.getvalue(), line + "\n")
+        self.assertEqual(len(buffer.getvalue().splitlines()), 1)
 
 
 class LicenseTest(unittest.TestCase):
@@ -411,7 +463,7 @@ class ToolUnitTest(unittest.TestCase):
         _, errors = self.tool.parse_config(text)
         self.assertEqual([line for line, _ in errors], [2, 3, 4, 6, 7, 8, 9, 10, 11])
         joined = "\n".join(message for _, message in errors)
-        for needed in ("所有者/リポジトリ名", "https://", "知らないセクション", "知らないキー", "0 から 600", "IP アドレス", "キー = 値"):
+        for needed in ("所有者/リポジトリ名", "https://", "不明なセクション", "不明なキー", "ドメイン名として使えません: a;b", "0 から 600", "IP アドレス", "キー = 値"):
             self.assertIn(needed, joined)
 
     def test_only_https_or_loopback_sources(self):

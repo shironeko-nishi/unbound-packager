@@ -92,12 +92,17 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(containers.engine(), ["sudo", "podman"])
 
     def test_pipeline_failure_records_stage(self):
-        with mock.patch.object(upstream, "download", lambda *a, **k: self.src):
+        buffer = io.StringIO()
+        with mock.patch.object(upstream, "download", lambda *a, **k: self.src), contextlib.redirect_stdout(buffer):
             rc = ci.main(["pipeline", "--version", "1.26.2", "--revision", "1"])
         self.assertEqual(rc, 1)
         record = json.loads((self.work / "failure.json").read_text())
         self.assertEqual(record["stage"], "ビルド（rocky10）")
         self.assertIn("ビルドに失敗", record["detail"])
+        annotations = [line for line in buffer.getvalue().splitlines() if line.startswith("::error ")]
+        self.assertEqual(len(annotations), 1)
+        self.assertTrue(annotations[0].startswith("::error title=ビルド（rocky10）に失敗しました::"))
+        self.assertIn("ビルドに失敗", annotations[0])
 
     def test_package_tests_run_for_every_os_before_failing(self):
         tested = []
@@ -106,9 +111,11 @@ class PipelineTest(unittest.TestCase):
             tested.append(os_name)
             raise UbpError(f"{os_name}: パッケージのテストに失敗しました。")
 
+        buffer = io.StringIO()
         with mock.patch.object(upstream, "download", lambda *a, **k: self.src), \
                 mock.patch.object(containers, "build_packages", lambda *a, **k: {}), \
-                mock.patch.object(containers, "test_packages", fail_test):
+                mock.patch.object(containers, "test_packages", fail_test), \
+                contextlib.redirect_stdout(buffer):
             rc = ci.main(["pipeline", "--version", "1.26.2", "--revision", "1"])
         self.assertEqual(rc, 1)
         self.assertEqual(tested, ["rocky10", "ubuntu2604"])
@@ -117,6 +124,11 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("rocky10", record["detail"])
         self.assertIn("ubuntu2604", record["detail"])
         self.assertFalse((self.work / "release").exists())
+        annotations = [line for line in buffer.getvalue().splitlines() if line.startswith("::error ")]
+        self.assertEqual(annotations, [
+            "::error title=パッケージのテストに失敗しました::"
+            "rocky10: パッケージのテストに失敗しました。%0Aubuntu2604: パッケージのテストに失敗しました。"
+        ])
 
     def test_publish_uses_gh_and_reports_tag(self):
         for os_name in ("rocky10", "ubuntu2604"):
@@ -167,6 +179,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(ci.main(["on-failure"]), 0)
         body = api.record_failure.call_args[0][1]
         self.assertIn("actions/runs/77", body)
+        self.assertIn("実行ログ: ", body)
         titles = [p["embeds"][0]["title"] for p in self.posted]
         self.assertIn("3/3", titles[0])
         self.assertIn("再試行を終了", titles[1])
@@ -188,16 +201,24 @@ class PipelineTest(unittest.TestCase):
 
     def test_detect_writes_outputs(self):
         api = mock.Mock(release_tags=lambda: ["v1.26.1-1"], attempts=lambda v: 0)
-        with mock.patch.object(ci, "github", lambda: api), mock.patch.object(upstream, "detect_latest", lambda *a: "1.26.2"):
+        buffer = io.StringIO()
+        with mock.patch.object(ci, "github", lambda: api), mock.patch.object(upstream, "detect_latest", lambda *a: "1.26.2"), \
+                contextlib.redirect_stdout(buffer):
             self.assertEqual(ci.main(["detect"]), 0)
         text = self.output.read_text()
         for needed in ("version=1.26.2", "revision=1", "needed=true", "first=true", "published=v1.26.1-1"):
             self.assertIn(needed, text)
+        self.assertNotIn("[output]", text)
+        logged = buffer.getvalue()
+        self.assertIn("判定: ビルドします（未公開のバージョン。ビルド番号 1）。", logged)
+        for needed in ("[output] version=1.26.2", "[output] needed=true", "[output] published=v1.26.1-1"):
+            self.assertIn(needed, logged)
 
     def test_heartbeat_only_on_first_day_of_month_schedule(self):
         import datetime
 
         api = mock.Mock()
+        api.enable_workflow.return_value = 204
         real = datetime.datetime
 
         class Day1(real):
@@ -219,6 +240,29 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("定期実行は動いています", self.posted[0]["embeds"][0]["title"])
         self.assertEqual(api.enable_workflow.call_count, 2)
 
+    def test_keepalive_logs_the_result_and_warns_with_http_status(self):
+        api = mock.Mock()
+        api.enable_workflow.return_value = 204
+
+        def keepalive():
+            buffer = io.StringIO()
+            with mock.patch.object(ci, "github", lambda: api), mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}), \
+                    contextlib.redirect_stdout(buffer):
+                self.assertEqual(ci.main(["keepalive"]), 0)
+            return buffer.getvalue()
+
+        text = keepalive()
+        self.assertIn("定期実行の維持: ワークフローの有効状態を更新しました。", text)
+        self.assertNotIn("::warning", text)
+        api.enable_workflow.return_value = 403
+        text = keepalive()
+        self.assertIn("定期実行の維持: ワークフローの有効状態を更新できませんでした（HTTP 403）。", text)
+        self.assertIn("::warning title=定期実行の維持に失敗しました::ワークフローの有効状態を更新できませんでした（HTTP 403）。", text)
+        api.enable_workflow.side_effect = UbpError("GitHub の API に接続できませんでした（URLError）。")
+        text = keepalive()
+        self.assertIn("::warning title=定期実行の維持に失敗しました::GitHub の API に接続できませんでした（URLError）。", text)
+        self.assertEqual(self.posted, [])
+
     def test_github_token_is_masked_in_logs(self):
         ci.github()
         buffer = io.StringIO()
@@ -226,7 +270,7 @@ class PipelineTest(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             util.log("Authorization: Bearer TOKEN-VALUE")
         self.assertNotIn("TOKEN-VALUE", buffer.getvalue())
-        self.assertIn("［秘密］", buffer.getvalue())
+        self.assertIn("［マスク済み］", buffer.getvalue())
 
     def test_secrets_are_not_printed(self):
         def boom(inner, url, payload):
@@ -239,7 +283,7 @@ class PipelineTest(unittest.TestCase):
                 ci.main(["notify-new"])
                 util.log(f"取得できませんでした: {WEBHOOK}")
         self.assertNotIn("VERY-SECRET-TOKEN", buffer.getvalue())
-        self.assertIn("通知を送れませんでした", buffer.getvalue())
+        self.assertIn("通知を送信できませんでした", buffer.getvalue())
 
 
 class ChangesTest(unittest.TestCase):
@@ -299,6 +343,22 @@ class ChangesTest(unittest.TestCase):
     def test_moving_code_into_docs_builds(self):
         head, base = self.change("move", lambda root: (root / "lib.py").rename(root / "docs" / "lib.py"))
         self.assertEqual(self.decide(head, base), "build=true\n")
+
+    def test_changed_files_are_listed_up_to_ten(self):
+        names = [f"docs/note{index:02}.md" for index in range(12)]
+        head, base = self.change("many", lambda root: [(root / name).write_text("b\n") for name in names])
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(self.decide(head, base), "build=false\n")
+        text = buffer.getvalue()
+        self.assertIn("変更されたファイル（12 件）:", text)
+        for name in names[:10]:
+            self.assertIn(f"  {name}", text)
+        for name in names[10:]:
+            self.assertNotIn(name, text)
+        self.assertIn("ほか 2 件", text)
+        self.assertIn("文書だけの変更のため、ビルドとテストはスキップします。", text)
+        self.assertIn("[output] build=false", text)
 
     def test_manual_run_or_unknown_base_builds(self):
         head, base = self.change("docs", lambda root: (root / "README.md").write_text("b\n"))

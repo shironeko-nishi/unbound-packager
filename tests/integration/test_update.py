@@ -95,7 +95,7 @@ class UpdateTest(helpers.Sandbox):
         self.assertEqual(rc, 1, out)
         flushes = [c for c in self.calls("unbound-control") if c["args"] == ["flush_bogus"]]
         self.assertEqual(len(flushes), 5)
-        self.assertIn("名前解決の確認に失敗しました。検証に失敗した応答のキャッシュを消して 5 回確認し直しましたが、成功しませんでした。", out)
+        self.assertIn("名前解決の確認に失敗しました。検証に失敗した応答のキャッシュを削除して 5 回再試行しましたが、成功しませんでした。", out)
         self.assertEqual(self.installed(), self.pkg("1.26.1"))
 
     def test_transient_resolution_failure_recovers_after_flushing(self):
@@ -103,7 +103,7 @@ class UpdateTest(helpers.Sandbox):
         self.dns.fail_times["example.com"] = 4
         rc, out = self.tool("update")
         self.assertEqual(rc, 0, out)
-        self.assertIn("名前解決の確認に一度失敗したため、検証に失敗した応答のキャッシュを消して確認し直したところ、成功しました（確認し直した回数: 1）。", out)
+        self.assertIn("名前解決の確認に一度失敗したため、検証に失敗した応答のキャッシュを削除して再試行したところ、成功しました（再試行の回数: 1）。", out)
         flushes = [c for c in self.calls("unbound-control") if c["args"] == ["flush_bogus"]]
         self.assertEqual(len(flushes), 1)
         self.assertEqual(self.installed(), self.pkg("1.26.2"))
@@ -141,7 +141,7 @@ class UpdateTest(helpers.Sandbox):
         sums.write_text(sums.read_text() + "0" * 64 + "  extra.rpm\n")
         rc, out = self.tool("update")
         self.assertEqual(rc, 1, out)
-        self.assertIn("SHA256SUMS の署名を確かめられませんでした", out)
+        self.assertIn("SHA256SUMS の署名を検証できませんでした", out)
         self.assertEqual(self.calls("dnf"), [])
 
     def test_release_signed_by_another_key_is_refused(self):
@@ -154,7 +154,7 @@ class UpdateTest(helpers.Sandbox):
             signing.sign(other, str(self.site / "latest" / "download" / "SHA256SUMS"))
         rc, out = self.tool("update")
         self.assertEqual(rc, 1, out)
-        self.assertIn("SHA256SUMS の署名を確かめられませんでした", out)
+        self.assertIn("SHA256SUMS の署名を検証できませんでした", out)
         self.assertEqual(self.calls("dnf"), [])
 
     def test_missing_signing_key_stops_everything(self):
@@ -218,7 +218,7 @@ class UpdateTest(helpers.Sandbox):
         self.write_config(extra="surprise = 1\n")
         rc, out = self.tool("update")
         self.assertEqual(rc, 2)
-        self.assertIn("知らないキー", out)
+        self.assertIn("不明なキー", out)
         self.assertRegex(out, r"unbound-update\.conf:\d+:")
         self.assertEqual(self.calls(), [])
 
@@ -279,6 +279,7 @@ class MigrateTest(helpers.Sandbox):
         ]))
         rc, out = self.tool("migrate", "--config", str(tar))
         self.assertEqual(rc, 0, out)
+        self.assertIn("初回インストールと確認が終わりました", out)
         conf = (self.root / "etc/unbound/unbound.conf").read_text()
         self.assertIn('include: "/etc/unbound/extra.conf"', conf)
         self.assertNotIn(old, conf)
@@ -310,7 +311,7 @@ class MigrateTest(helpers.Sandbox):
         tar.write_bytes(helpers.make_tar([("../../evil", "x"), ("./unbound.conf", "")]))
         rc, out = self.tool("migrate", "--config", str(tar))
         self.assertEqual(rc, 1, out)
-        self.assertIn("危険な名前", out)
+        self.assertIn("危険なパス", out)
         self.assertFalse((self.base / "evil").exists())
 
     def test_save_then_migrate_roundtrip(self):

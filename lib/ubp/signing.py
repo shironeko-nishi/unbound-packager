@@ -77,5 +77,5 @@ def sign_release(target, private_key, expected_key):
         shutil.rmtree(work, ignore_errors=True)
     if not verify(expected_key, sums_path, signature):
         os.unlink(signature)
-        raise UbpError(f"署名をリポジトリの公開鍵（{PUBLIC_KEY_FILE}）で確かめられませんでした。シークレットの秘密鍵と公開鍵が対応しているか確かめてください。")
+        raise UbpError(f"署名をリポジトリの公開鍵（{PUBLIC_KEY_FILE}）で検証できませんでした。シークレットの秘密鍵と公開鍵が対応しているかを確認してください。")
     return signature

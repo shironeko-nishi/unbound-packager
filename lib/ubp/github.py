@@ -70,7 +70,7 @@ class GitHub:
         else:
             status, _ = self.call("POST", f"/repos/{self.repo}/issues", {"title": ISSUE_PREFIX + version, "body": body})
         if status not in (200, 201):
-            raise UbpError(f"失敗の記録を Issue に書けませんでした（HTTP {status}）。")
+            raise UbpError(f"失敗の記録を Issue に書き込めませんでした（HTTP {status}）。")
         return self.attempts(version)
 
     def close_failure(self, version, body):
@@ -83,4 +83,4 @@ class GitHub:
 
     def enable_workflow(self, name):
         status, _ = self.call("PUT", f"/repos/{self.repo}/actions/workflows/{name}/enable")
-        return status == 204
+        return status

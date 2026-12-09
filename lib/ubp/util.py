@@ -19,9 +19,12 @@ def add_secret(value):
         SECRETS.append(value)
 
 
+MASK = "［マスク済み］"
+
+
 def redact(text):
     for secret in SECRETS:
-        text = text.replace(secret, "［秘密］")
+        text = text.replace(secret, MASK)
     return text
 
 
@@ -48,6 +51,20 @@ def log(message):
     LOG.write(message)
 
 
+def escape_data(text):
+    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text):
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def annotate(kind, title, message):
+    line = f"::{kind} title={escape_property(redact(str(title)))}::{escape_data(redact(str(message)))}"
+    print(line, flush=True)
+    return line
+
+
 def today():
     return datetime.date.today().isoformat()
 
@@ -69,7 +86,7 @@ def run(cmd, check=True, input=None, timeout=None, env=None, cwd=None):
     except FileNotFoundError:
         raise UbpError(f"コマンドが見つかりません: {cmd[0]}")
     except subprocess.TimeoutExpired:
-        raise UbpError(f"時間切れになりました: {redact(' '.join(str(c) for c in cmd[:3]))}")
+        raise UbpError(f"タイムアウトしました: {redact(' '.join(str(c) for c in cmd[:3]))}")
     out = proc.stdout.decode("utf-8", "replace")
     err = proc.stderr.decode("utf-8", "replace")
     if check and proc.returncode != 0:
