@@ -67,7 +67,7 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(self.decide(attempts=2)["needed"])
         manual = self.decide(attempts=3, manual=True)
         self.assertTrue(manual["needed"])
-        self.assertIn("自動再試行の上限の対象外", manual["reason"])
+        self.assertIn("自動再試行の上限対象外", manual["reason"])
 
     def test_rebuild_bumps_revision(self):
         result = self.decide(rebuild=True, tags=["v1.26.2-1", "v1.26.2-2"])
@@ -79,7 +79,7 @@ class DecideTest(unittest.TestCase):
             "対象のバージョン: 1.26.2（上流の最新）",
             "公開済みの最新リリース: v1.26.1-1",
             "このバージョンの失敗回数: 1 回（自動再試行の上限: 3 回）",
-            "判定: ビルドします（未公開のバージョン。ビルド番号 1）。",
+            "判定: ビルドします（ビルド番号 1、理由: 未公開のバージョン）。",
         ])
         skipped = ci.decision_summary(self.decide(requested="1.26.2", tags=["v1.26.2-1"]), "1.26.2", 0, 3, "")
         self.assertIn("対象のバージョン: 1.26.2（手動で指定）", skipped)

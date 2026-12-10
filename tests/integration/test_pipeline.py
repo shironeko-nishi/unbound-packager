@@ -210,7 +210,7 @@ class PipelineTest(unittest.TestCase):
             self.assertIn(needed, text)
         self.assertNotIn("[output]", text)
         logged = buffer.getvalue()
-        self.assertIn("判定: ビルドします（未公開のバージョン。ビルド番号 1）。", logged)
+        self.assertIn("判定: ビルドします（ビルド番号 1、理由: 未公開のバージョン）。", logged)
         for needed in ("[output] version=1.26.2", "[output] needed=true", "[output] published=v1.26.1-1"):
             self.assertIn(needed, logged)
 
@@ -252,12 +252,12 @@ class PipelineTest(unittest.TestCase):
             return buffer.getvalue()
 
         text = keepalive()
-        self.assertIn("定期実行の維持: ワークフローの有効状態を更新しました。", text)
+        self.assertIn("定期実行の維持: 自動停止を防ぐため、ワークフローの有効状態を維持しました。", text)
         self.assertNotIn("::warning", text)
         api.enable_workflow.return_value = 403
         text = keepalive()
-        self.assertIn("定期実行の維持: ワークフローの有効状態を更新できませんでした（HTTP 403）。", text)
-        self.assertIn("::warning title=定期実行の維持に失敗しました::ワークフローの有効状態を更新できませんでした（HTTP 403）。", text)
+        self.assertIn("定期実行の維持: ワークフローの有効状態を維持できませんでした（HTTP 403）。", text)
+        self.assertIn("::warning title=定期実行の維持に失敗しました::ワークフローの有効状態を維持できませんでした（HTTP 403）。", text)
         api.enable_workflow.side_effect = UbpError("GitHub の API に接続できませんでした（URLError）。")
         text = keepalive()
         self.assertIn("::warning title=定期実行の維持に失敗しました::GitHub の API に接続できませんでした（URLError）。", text)

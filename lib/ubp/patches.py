@@ -197,11 +197,11 @@ def _decide_one(name, path, text, old_cur, new_cur, new_version, drop_globs, wor
         last = [advisory(cve) for cve in cves]
         if all(last) and all(_version(item) < _version(new_version) for item in last):
             detail = "、".join(f"{cve} の影響は {item} まで" for cve, item in zip(cves, last))
-            return Decision(name, "drop", f"NLnet Labs の告知によると、{detail}で、Unbound {new_version} は影響を受けない")
+            return Decision(name, "drop", f"NLnet Labs のセキュリティアドバイザリによると、{detail}のため、Unbound {new_version} は影響を受けない")
     if commit_checker:
         for commit in commits:
             if commit_checker(commit, new_version):
-                return Decision(name, "drop", f"この修正（Unbound のコミット {commit[:12]}）は、Unbound {new_version} に含まれる")
+                return Decision(name, "drop", f"上流のコミット {commit[:12]} として Unbound {new_version} に取り込み済み")
     if applies_reversed(new_cur, path, strip):
         return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（パッチを逆向きに適用できることで確認）")
     if applies(new_cur, path, strip):
@@ -210,7 +210,7 @@ def _decide_one(name, path, text, old_cur, new_cur, new_version, drop_globs, wor
     out_path = os.path.join(workdir, "rebased-" + name)
     result = three_way(old_cur, new_cur, path, workdir, out_path, strip)
     if result is None:
-        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（3-way マージで修正すると差分が残らないことで確認）")
+        return Decision(name, "drop", f"この修正は Unbound {new_version} にすでに含まれる（3-way マージの結果、差分が残らないことで確認）")
     if result is False:
         raise PatchError(
             f"パッチ {name} を適用できませんでした。Unbound {new_version} のソースにはそのままでは当たらず、"

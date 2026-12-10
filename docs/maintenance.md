@@ -34,10 +34,10 @@
 
 | ジョブ | 処理 | 権限 | 受け取るシークレット |
 | --- | --- | --- | --- |
-| `detect` | 上流の新しいバージョンの検知と、ビルドするかどうかの判定 | `contents: read`、`issues: read` | 通知のステップだけが `DISCORD_WEBHOOK_URL` |
+| `detect` | 上流の新しいバージョンの検知と、ビルドするかどうかの判定 | `contents: read`、`issues: read` | `DISCORD_WEBHOOK_URL`（通知ステップのみ） |
 | `build` | 自動テスト、ビルド、パッケージのテスト。作成したパッケージを Actions の成果物として保存 | `contents: read` | なし（トークンも渡しません） |
-| `publish` | 成果物の取得、`SHA256SUMS` への署名、リリースの公開 | `contents: write` | 署名のステップだけが `RELEASE_SIGNING_KEY` |
-| `record` | 成功または失敗の記録（Issue）と通知 | `contents: read`、`issues: write` | 通知のステップだけが `DISCORD_WEBHOOK_URL` |
+| `publish` | 成果物の取得、`SHA256SUMS` への署名、リリースの公開 | `contents: write` | `RELEASE_SIGNING_KEY`（署名ステップのみ） |
+| `record` | 成功または失敗の記録（Issue）と通知 | `contents: read`、`issues: write` | `DISCORD_WEBHOOK_URL`（通知ステップのみ） |
 | `keepalive` | 定期実行の維持と、毎月 1 日の稼働通知 | `actions: write` | `DISCORD_WEBHOOK_URL` |
 
 ジョブの間で成果物を受け渡すため、GitHub 公式の `actions/upload-artifact` と `actions/download-artifact` を、コミットの SHA で固定して使います。外部のアクションはこの 2 つだけです。成果物は 7 日で削除されます。
@@ -55,6 +55,7 @@ packaging/                      統一オプション（options.json）、rpm �
 packaging/keys/                 NLnet Labs のリリース署名鍵 G2、このリポジトリのリリース署名の公開鍵
 containers/                     ビルド用とテスト用のコンテナの定義
 server/unbound-update           DNS サーバーに置く 1 ファイルのコマンド
+tools/ci.py                     GitHub Actions から呼ばれるエントリポイント
 tests/                          自動テスト（python3 -I tests/run_all.py）
 ```
 
@@ -62,16 +63,18 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 
 このリポジトリを新しく運用するとき（フォークしたときなど）の設定です。画面の項目名は変わることがあるため、各設定の目的を先に書いています。
 
+`release` には毎日の定期実行が入っています。準備が終わる前に定期実行が動くと失敗するため、準備が終わるまでは「Actions」→「release」で「Disable workflow」を選んで無効にしておき、準備が終わったら「Enable workflow」で有効に戻してください。
+
 | 区分 | 設定 | 設定しない場合 |
 | --- | --- | --- |
-| 必須 | [使用するアクションを許可する](#使用するアクションを許可する) | `release` が「not allowed」というエラーで止まります |
-| 必須 | [リリースの署名鍵を登録する](#リリースの署名鍵を登録する) | `publish` ジョブが署名の段階で止まり、公開しません |
-| 推奨 | [Actions の安全設定を確認する](#actions-の安全設定を確認する) | 外部の人のプルリクエストで、ワークフローが承認なしに動く場合があります |
+| 必須 | [使用するアクションを許可する](#使用するアクションを許可する) | `release` が「not allowed」というエラーで停止します |
+| 必須 | [リリースの署名鍵を登録する](#リリースの署名鍵を登録する) | `publish` ジョブが署名の段階で停止し、公開されません |
+| 推奨 | [Actions の安全設定を確認する](#actions-の安全設定を確認する) | 外部の貢献者からのプルリクエストで、ワークフローが承認なしに実行される場合があります |
 | 推奨 | [`main` を保護する](#main-を保護する) | 自動化の仕組みや第三者が `main` を直接書き換えられる状態になります |
 | 推奨 | [非公開の脆弱性報告を有効にする](#非公開の脆弱性報告を有効にする) | `SECURITY.md` で案内している報告の窓口が使えません |
-| 任意 | [Discord の Webhook URL を登録する](#discord-の-webhook-url-を登録する) | 通知しません（エラーにはなりません） |
-| 任意 | [Dependabot alerts を有効にする](#dependabot-alerts-を有効にする) | 依存しているものの脆弱性の通知を受けません |
-| 任意 | [Code scanning を有効にする](#code-scanning-を有効にする) | CodeQL による解析を行いません |
+| 任意 | [Discord の Webhook URL を登録する](#discord-の-webhook-url-を登録する) | 通知が届きません（エラーにはなりません） |
+| 任意 | [Dependabot alerts を有効にする](#dependabot-alerts-を有効にする) | 依存関係の脆弱性に関する通知を受け取れません |
+| 任意 | [Code scanning を有効にする](#code-scanning-を有効にする) | CodeQL による解析が行われません |
 
 ### 必須の設定
 
@@ -80,7 +83,7 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 目的: `release` が使う GitHub 公式のアクションを、必要な 2 つだけ許可する。
 
 1. リポジトリの「Settings」→「Actions」→「General」を開きます。
-2. 「Actions permissions」で「Allow（アカウント名）, and select non-（アカウント名）, actions and reusable workflows」を選びます。
+2. 「Actions permissions」で `Allow <アカウント名>, and select non-<アカウント名>, actions and reusable workflows` を選びます。
 3. その下の「Allow or block specified actions and reusable workflows」に、次の 1 行を入力します。
 
    ```
@@ -91,8 +94,8 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 
 - この 1 行は、ワークフローと同じコミットの SHA で書きます。`actions/upload-artifact@*` のように書くと、どのバージョンでも使えるようになります。
 - 「Allow actions created by GitHub」にチェックを入れると、GitHub が作成したアクションすべてが使えるようになるため、チェックを入れません。
-- 自分のアカウントのアクションだけを許可する「Allow（アカウント名） actions and reusable workflows」のままでは、GitHub が作成したアクションも使えないため、`release` が「not allowed」というエラーで止まります。
-- 元に戻すには、「Allow（アカウント名） actions and reusable workflows」を選び直して「Save」を押します（`release` は動かなくなります）。
+- 自分のアカウントのアクションだけを許可する `Allow <アカウント名> actions and reusable workflows` のままでは、GitHub が作成したアクションも使えないため、`release` が「not allowed」というエラーで停止します。
+- 元に戻すには、`Allow <アカウント名> actions and reusable workflows` を選び直して「Save」を押します（`release` は動かなくなります）。
 
 #### リリースの署名鍵を登録する
 
@@ -111,7 +114,7 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
    - `README.md` と `docs/usage.md` の `allowed_signers` の行
 4. 秘密鍵のファイルは、シークレットに登録したら手元から削除するか、オフラインの場所に保管します。
 
-- 4 か所の公開鍵が同じであることは、自動テストで確認しています。シークレットがない場合、または公開鍵と対応しない場合は、`publish` ジョブが署名の段階で止まり、公開しません。
+- 4 か所の公開鍵が同じであることは、自動テストで確認しています。シークレットがない場合、または公開鍵と対応しない場合は、`publish` ジョブが署名の段階で停止し、公開されません。
 - 鍵を替えると、古い鍵を埋め込んだ `unbound-update` は、新しいリリースの署名を検証できなくなります。各サーバーで、`docs/usage.md` の「unbound-update のインストールと初期設定」の手順で `unbound-update` を再インストールする必要があります。
 - 鍵が漏えいした疑いがあるときは、すぐにシークレットを削除し、新しい鍵に替えてください。
 
@@ -119,11 +122,11 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 
 #### Actions の安全設定を確認する
 
-目的: 外部の人のプルリクエストが、承認なしにワークフローを動かさないようにする。ワークフローに付く権限の既定を最小にする。
+目的: フォーク（外部の貢献者）からのプルリクエストで、承認なしにワークフローが実行されないようにする。ワークフローに付く権限の既定を最小にする。
 
 1. 「Settings」→「Actions」→「General」を開きます。
-2. フォークからのプルリクエストのワークフローについて、外部の貢献者すべてに承認を求める設定を選びます。
-3. ワークフローの権限の既定を、読み取り専用にします。
+2. 「Approval for running fork pull request workflows from contributors」（フォークからのプルリクエストのワークフローの承認）で、外部の貢献者すべてに承認を求める `Require approval for all external contributors` を選び、「Save」を押します。
+3. 「Workflow permissions」で、ワークフローの権限の既定を読み取り専用の `Read repository contents and packages permissions` にして、「Save」を押します。
 
 `ci` ワークフロー自体にも、フォークからのプルリクエストでは動かない条件を入れています。シークレットは、フォークから起動されたワークフローには渡りません。
 
@@ -155,16 +158,16 @@ tests/                          自動テスト（python3 -I tests/run_all.py）
 1. 「Settings」→「Secrets and variables」→「Actions」を開きます。
 2. 「New repository secret」で、シークレット名を `DISCORD_WEBHOOK_URL`、値を Webhook URL にして登録します。
 
-登録しなければ通知しません（エラーにもなりません）。元に戻すには、このシークレットを削除します。
+登録しない場合は、通知が届きません（エラーにはなりません）。元に戻すには、このシークレットを削除します。
 
 #### Dependabot alerts を有効にする
 
-目的: 依存しているものに脆弱性が見つかったときに、通知を受ける。
+目的: 依存関係に脆弱性が見つかったときに、通知を受け取る。
 
 1. 「Settings」→「Advanced Security」を開きます。
 2. 「Dependabot alerts」の右の「Enable」を押します。
 
-GitHub Actions のアラートは、バージョン番号で指定したアクションにだけ出ます。このリポジトリのアクションはコミットの SHA で固定しているため、現在はアラートの対象がありません。依存するものが増えたときのために有効にしておきます。アラートを有効にしても、プルリクエストは作成されません。元に戻すには、同じ場所で「Disable」を押します。
+GitHub Actions のアラートは、バージョン番号で指定したアクションにだけ出ます。このリポジトリのアクションはコミットの SHA で固定しているため、現在はアラートの対象がありません。依存するアクションが増えたときのために有効にしておきます。アラートを有効にしても、プルリクエストは作成されません。元に戻すには、同じ場所で「Disable」を押します。
 
 #### Code scanning を有効にする
 
@@ -178,11 +181,12 @@ GitHub Actions のアラートは、バージョン番号で指定したアク�
 
 ### 初回リリース
 
-必須の設定を終え、`ci` が通ってから行います。`release` には毎日の定期実行が入っています。準備が終わる前に動かしたくない場合は、「Actions」→「release」で「Disable workflow」を選んでおき、準備が終わったら「Enable workflow」で有効に戻します。
+必須の設定を終え、`ci` が通ってから行います。
 
-1. リポジトリの「Actions」→「release」→「Run workflow」を開き、入力欄は既定のまま実行します。
-2. 成功すると、「Releases」に `v1.26.2-1` のようなタグのリリースが作成され、Discord に通知が届きます（Webhook URL を登録した場合）。
-3. 失敗した場合は、「ビルド失敗: Unbound 1.26.2」のような題の Issue が作成されます。Issue に記載された実行ログの URL から、原因を調べます。
+1. 「[初期セットアップ](#初期セットアップ)」の冒頭のとおり `release` を無効にしていた場合は、「Actions」→「release」で「Enable workflow」を選んで有効に戻します。
+2. リポジトリの「Actions」→「release」→「Run workflow」を開き、入力欄は既定のまま実行します。
+3. 成功すると、「Releases」に `v1.26.2-1` のようなタグのリリースが作成され、Discord に通知が届きます（Webhook URL を登録した場合）。
+4. 失敗した場合は、「ビルド失敗: Unbound 1.26.2」のような題の Issue が作成されます。Issue に記載された実行ログの URL から、原因を調べます。
 
 ## 日常の運用
 
@@ -216,7 +220,7 @@ rpm の `.el10_2` の部分は、元にした OS のソースパッケージに�
     - cron: "7 17 * * *"
 ```
 
-GitHub の混雑で遅れることがあります。毎時 0 分ちょうどは混み合う時間帯で、遅延や実行の取りやめが起きやすいため、避けています。
+GitHub の混雑で遅れることがあります。毎時 0 分ちょうどは混み合う時間帯で、遅延や実行のスキップが起きやすいため、避けています。
 
 - 時刻を変えるには、`release.yml` とこの文書の cron を同じ値に直すプルリクエストを出します。値が違うと、自動テスト（`test_release_runs_by_hand_or_on_the_documented_schedule`）が失敗します。
 - 止めるには、「Actions」→「release」で「Disable workflow」を選びます（手動実行もできなくなります）。ワークフローから定期実行をなくす場合は、この 2 行を削除し、自動テストも直すプルリクエストを出します。
@@ -230,12 +234,12 @@ GitHub の混雑で遅れることがあります。毎時 0 分ちょうどは�
 
 Dependabot は、週に 1 回、ワークフローのアクションの新しいバージョンを調べます（`.github/dependabot.yaml`）。新しいバージョンがあれば、ワークフローの SHA を書き換えるプルリクエストを出します。2 つのアクションの更新は、1 つのプルリクエストにまとめます。
 
-このプルリクエストは、そのままでは `ci` の自動テストが失敗します。ワークフローの SHA と、「[使用するアクションを許可する](#使用するアクションを許可する)」の許可の 1 行が合わなくなるためです。次の順で取り込みます。
+このプルリクエストは、そのままでは `ci` の自動テストが失敗します。ワークフローの SHA と、本ドキュメントの「[使用するアクションを許可する](#使用するアクションを許可する)」に記載している許可リストの行が一致しなくなるためです。次の順で取り込みます。
 
 1. 新しいバージョンの変更点を、アクションのリリースノートで確認します。
-2. 同じブランチで、「使用するアクションを許可する」の許可の 1 行と、`docs/verification.md` の出典のアクションの行を、新しい SHA とバージョンに直します。
-3. リポジトリの設定の許可に、新しい SHA を追加します。古い SHA はマージするまで残します。
-4. `ci` が通ったらマージし、設定から古い SHA を削除します。
+2. 同じブランチで、本ドキュメントの「使用するアクションを許可する」に記載している許可リストの行と、`docs/verification.md` の「出典」にあるアクションの行を、新しい SHA とバージョンに直します。
+3. GitHub リポジトリ設定（Actions permissions）の許可リストに、新しい SHA を追加します。古い SHA は、マージするまで残します。
+4. `ci` が通ったらマージし、GitHub リポジトリ設定（Actions permissions）の許可リストから古い SHA を削除します。
 
 Dependabot の更新を止めるには、`.github/dependabot.yaml` を削除するプルリクエストを出します。
 
@@ -260,12 +264,12 @@ Dependabot の更新を止めるには、`.github/dependabot.yaml` を削除す�
 
 ## 開発と改修のガイドライン
 
-- 処理は Python で書き、`-I` で動かす。モジュール名を標準ライブラリと重ねない。
+- 処理は Python で書き、`-I` で動かす。モジュール名を標準ライブラリと重複させない。
 - tar を展開するときは、`./` を取り除き、`..` と絶対パスを拒否する。
 - 二重実行はロックファイルで防ぐ。
-- ある OS のパッケージがそろっていないバージョンは、公開しない。
+- 対応するすべての OS でビルドとテストに合格するまで公開しない。
 - ワークフローの `run:` の中に `${{ }}` を直接書かない（`env:` で渡す）。
-- 外部のアクションは、`actions/upload-artifact` と `actions/download-artifact` をコミットの SHA で固定して使うものだけにする。SHA を変えたときは、「使用するアクションを許可する」の許可の 1 行も同じ SHA に直し、リポジトリの設定も書き換える。
+- 外部のアクションは、`actions/upload-artifact` と `actions/download-artifact` をコミットの SHA で固定して使うものだけにする。SHA を変えたときは、本ドキュメントの「使用するアクションを許可する」に記載している許可リストの行も同じ SHA に直し、GitHub リポジトリ設定（Actions permissions）の許可リストも書き換える。
 - ビルドとテストのジョブには、書き込みの権限、トークン、シークレットを渡さない。
 - 画面の表示、通知、文書の用語は、`CLAUDE.md` の「書き方」の表に合わせる。
 
