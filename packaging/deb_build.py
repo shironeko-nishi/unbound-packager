@@ -85,7 +85,7 @@ def main():
         c.fail(str(exc))
     for package in opts["drop_build_deps"].get("ubuntu2604", []):
         control, count = pkgedit.control_remove_build_dep(control, package)
-        c.say(f"ビルド依存から {package} を外しました（{count} か所）。")
+        c.say(f"ビルド依存関係（Build-Depends）から {package} を外しました（{count} か所）。")
     open(control_path, "w", encoding="utf-8").write(control)
     rules_path = os.path.join(debian, "rules")
     rules = open(rules_path, encoding="utf-8").read()
@@ -93,7 +93,7 @@ def main():
         rules, count = pkgedit.normalize_configure(rules, opts["configure"], pkgedit.DEB_CONFIGURE_ANCHOR, opts.get("configure_exceptions", []))
     except Exception as exc:
         c.fail(str(exc))
-    c.say(f"configure の行 {count} か所でオプションを統一しました。")
+    c.say(f"configure の呼び出し（{count} か所）でビルドオプションを統一しました。")
     rules = pkgedit.rules_list_missing(rules)
     open(rules_path, "w", encoding="utf-8").write(rules)
     for test in opts["disabled_tests"]:
@@ -109,7 +109,7 @@ def main():
         for name, value in opts.get("server_options", {}).items():
             after, count = pkgedit.set_server_option(after, name, value)
             if count:
-                c.say(f"{os.path.relpath(conf, debian)} の {name} を {value} にしました。")
+                c.say(f"{os.path.relpath(conf, debian)} の {name} を {value} に設定しました。")
         if after != before:
             open(conf, "w", encoding="utf-8").write(after)
     key = os.path.join(c.IN, "signing-key.asc")

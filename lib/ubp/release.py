@@ -104,7 +104,7 @@ def notes(combined, repository):
         "",
         "## 内容",
         "",
-        "| OS | パッケージのバージョン | パッケージの数 | OS のパッチ |",
+        "| OS | パッケージのバージョン | パッケージ数 | OS のパッチ |",
         "| --- | --- | --- | --- |",
     ]
     for os_name, entry in combined["os"].items():
@@ -127,7 +127,16 @@ def notes(combined, repository):
             out.append(f"| `{patch['name']}` | {ACTION_LABELS.get(patch['action'], patch['action'])} | {patch['reason']} |")
         out.append("")
     if unpackaged:
-        out += ["## パッケージに含まれていないファイル", "", "```", *unpackaged, "```", ""]
+        out += [
+            "## パッケージに含まれていないファイル",
+            "",
+            "ビルド中に生成されましたが、どのサブパッケージにも収録されなかったファイルです（上流で新規追加されたファイルなどの可能性があります）。",
+            "",
+            "```",
+            *unpackaged,
+            "```",
+            "",
+        ]
     out += [
         "## 更新手順",
         "",

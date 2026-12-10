@@ -82,7 +82,7 @@ def main():
         text, count = pkgedit.normalize_configure(text, opts["configure"], pkgedit.RPM_CONFIGURE_ANCHOR, opts.get("configure_exceptions", []))
     except Exception as exc:
         c.fail(str(exc))
-    c.say(f"configure の行 {count} か所でオプションを統一しました。")
+    c.say(f"configure の呼び出し（{count} か所）でビルドオプションを統一しました。")
     text = pkgedit.spec_add_changelog(
         text,
         args.version,
@@ -109,7 +109,7 @@ def main():
         for name, value in opts.get("server_options", {}).items():
             after, count = pkgedit.set_server_option(after, name, value)
             if count:
-                c.say(f"{os.path.basename(conf)} の {name} を {value} にしました。")
+                c.say(f"{os.path.basename(conf)} の {name} を {value} に設定しました。")
         if after != before:
             open(conf, "w", encoding="utf-8").write(after)
     c.sh(["dnf", "-y", "builddep", *defines, spec])

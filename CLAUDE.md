@@ -13,8 +13,8 @@ DNS リゾルバ（Unbound）の rpm と deb を、上流の最新バージョ�
 
 | 調べること | ツール |
 | --- | --- |
-| ブランチの実行の一覧 | `actions_list`（`method: list_workflow_runs`、`workflow_runs_filter.branch` にブランチ名） |
-| 実行のジョブの一覧 | `actions_list`（`method: list_workflow_jobs`、`resource_id` に実行 ID） |
+| ブランチのワークフロー実行一覧 | `actions_list`（`method: list_workflow_runs`、`workflow_runs_filter.branch` にブランチ名） |
+| ワークフロー実行内のジョブ一覧 | `actions_list`（`method: list_workflow_jobs`、`resource_id` に実行 ID） |
 | ジョブのログ | `get_job_logs`（`job_id` にジョブ ID、`return_content: true`。足りなければ `tail_lines` を増やす） |
 
 GitHub の MCP ツールがない環境では、REST API を `gh api` で呼びます。

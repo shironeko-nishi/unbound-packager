@@ -20,7 +20,7 @@ jobs:
     env:
       UBP_ENGINE: "sudo podman"
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         env:
           PR_SHA: ${{ github.event.pull_request.head.sha }}
         run: |

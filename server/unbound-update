@@ -78,11 +78,11 @@ dnssec_bogus =
 local =
 # このサーバーの LAN 側の IP アドレス。書くと、127.0.0.1 に加えてここにも問い合わせます。
 lan_address =
-# 起動後に動き続けているかを確認する秒数
+# 起動後に安定して動作しているかを確認する秒数（0〜600）
 stable_seconds = 15
 
 [migrate]
-# 旧サーバーの設定ディレクトリ。空の場合は自動で判定します。
+# 移行元のサーバーの設定ディレクトリ。空の場合は自動で判定します。
 old_config_dir =
 """
 
@@ -1008,7 +1008,7 @@ def cmd_migrate(args):
                 for line in report["warnings"]:
                     say(f"  要確認（/etc/unbound 以外の絶対パス）: {line}")
                 for line in report["skipped"]:
-                    say(f"  復元しなかった項目（通常のファイル以外）: {line}")
+                    say(f"  復元しなかった項目（通常のファイル・ディレクトリ以外）: {line}")
                 try:
                     checkconf()
                 except StepError:
@@ -1116,7 +1116,7 @@ def cmd_uninstall(args):
         closed = firewall_close()
     say("OS 標準の unbound を自動更新の対象に戻しました。" + (f"{TOOL_NAME} が追加した {closed} の許可も取り消しました。" if closed else ""))
     say("インストール済みの unbound のパッケージと設定は、そのまま残しています。")
-    say(f"このコマンドと、その設定ファイルや記録を削除するには: rm -rf {ETC_DIR} {STATE_DIR} {os.path.realpath(__file__)}")
+    say(f"このコマンドと、その設定ファイルや記録を削除するには: sudo rm -rf {ETC_DIR} {STATE_DIR} {os.path.realpath(__file__)}")
     return 0
 
 

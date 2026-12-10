@@ -35,7 +35,7 @@ jobs:
       attempt: ${{ steps.detect.outputs.attempt }}
       published: ${{ steps.detect.outputs.published }}
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
@@ -67,7 +67,7 @@ jobs:
     env:
       UBP_ENGINE: "sudo podman"
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
@@ -107,7 +107,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
@@ -139,7 +139,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
@@ -185,7 +185,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: ソースの取得
+      - name: リポジトリの取得
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"

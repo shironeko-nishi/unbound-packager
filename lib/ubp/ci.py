@@ -77,7 +77,7 @@ def decide(requested, rebuild, manual, tags, attempts, maximum, latest):
     if attempts >= maximum and not manual:
         return {"version": version, "revision": 1, "needed": False, "reason": f"{maximum} 回失敗し、自動再試行の上限に達している"}
     if attempts >= maximum:
-        return {"version": version, "revision": 1, "needed": True, "reason": "未公開のバージョン。手動実行のため、自動再試行の上限の対象外"}
+        return {"version": version, "revision": 1, "needed": True, "reason": "未公開のバージョン（手動実行のため自動再試行の上限対象外）"}
     return {"version": version, "revision": 1, "needed": True, "reason": "未公開のバージョン"}
 
 
@@ -88,7 +88,7 @@ def decision_summary(result, requested, attempts, maximum, published):
         f"このバージョンの失敗回数: {attempts} 回（自動再試行の上限: {maximum} 回）",
     ]
     if result["needed"]:
-        lines.append(f"判定: ビルドします（{result['reason']}。ビルド番号 {result['revision']}）。")
+        lines.append(f"判定: ビルドします（ビルド番号 {result['revision']}、理由: {result['reason']}）。")
     else:
         lines.append(f"判定: ビルドしません（{result['reason']}）。")
     return "\n".join(lines)
@@ -145,7 +145,7 @@ def file_listing(files, limit=10):
 def cmd_changes(args):
     base, head = env("UBP_BASE_SHA"), env("UBP_HEAD_SHA")
     if env("GITHUB_EVENT_NAME") != "pull_request" or not base or not head:
-        log("プルリクエスト以外の実行のため、ビルドとテストも行います。")
+        log("プルリクエスト以外の実行のため、パッケージのビルドとテストを実行します。")
         output(build=True)
         return 0
     try:
@@ -154,7 +154,7 @@ def cmd_changes(args):
         log(str(exc))
         files = None
     if files is None:
-        log("変更されたファイルを特定できなかったため、ビルドとテストも行います。")
+        log("変更されたファイルを特定できなかったため、パッケージのビルドとテストを実行します。")
         build = True
     else:
         log(file_listing(files))
@@ -162,7 +162,7 @@ def cmd_changes(args):
             log("文書だけの変更のため、ビルドとテストはスキップします。")
             build = False
         else:
-            log("文書だけの変更ではないため、ビルドとテストを行います。")
+            log("文書以外の変更を含むため、ビルドとテストを行います。")
             build = True
     output(build=build)
     return 0
@@ -181,7 +181,7 @@ def cmd_pipeline(args):
     if failure.exists():
         failure.unlink()
     try:
-        with stage("ソースの取得と署名の検証", record):
+        with stage("上流ソースの取得と署名の検証", record):
             source = upstream.download(CODE, work, version)
         for os_name in os_names:
             with stage(f"ビルド（{os_name}）", record):
@@ -264,7 +264,7 @@ def cmd_on_success(args):
 def cmd_on_failure(args):
     version = env("UBP_VERSION")
     maximum = options()["max_attempts"]
-    record = {"stage": "準備または公開", "detail": "実行ログを確認してください。"}
+    record = {"stage": "ビルド前後の処理（自動テスト・署名・公開）", "detail": "実行ログを確認してください。"}
     path = work_dir() / "failure.json"
     if path.exists():
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -290,9 +290,9 @@ def cmd_keepalive(args):
         annotate("warning", "定期実行の維持に失敗しました", str(exc))
     else:
         if status == 204:
-            log("定期実行の維持: ワークフローの有効状態を更新しました。")
+            log("定期実行の維持: 自動停止を防ぐため、ワークフローの有効状態を維持しました。")
         else:
-            message = f"ワークフローの有効状態を更新できませんでした（HTTP {status}）。"
+            message = f"ワークフローの有効状態を維持できませんでした（HTTP {status}）。"
             log(f"定期実行の維持: {message}")
             annotate("warning", "定期実行の維持に失敗しました", message)
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
